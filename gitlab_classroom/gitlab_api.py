@@ -1,5 +1,6 @@
 """Тонкий клиент GitLab API v4: ретраи, пагинация и доменные операции класса."""
 
+import sys
 import time
 from urllib.parse import quote
 
@@ -32,15 +33,34 @@ class GitLab:
     # --- транспорт
 
     def request(self, method, path, params=None, json=None):
+        """Повторяет безопасно: GET/PUT идемпотентны — на 5xx, 429 и сбой сети;
+        POST не идемпотентен (создание группы/проекта/члена), поэтому только на 429:
+        5xx после фактического создания при повторе дал бы «already taken»."""
         response = None
         for attempt in range(self.retries):
-            response = self.session.request(method, self.api + path, params=params, json=json, timeout=self.timeout)
+            try:
+                response = self.session.request(method, self.api + path, params=params, json=json, timeout=self.timeout)
+            except requests.ConnectionError as e:
+                if method == "POST" or attempt == self.retries - 1:
+                    raise
+                print(f"GitLab не отвечает ({e.__class__.__name__}), повторяю…", file=sys.stderr)
+                time.sleep(2 * (attempt + 1))
+                continue
             if response.status_code < 500 and response.status_code != 429:
                 break
-            time.sleep(2 * (attempt + 1))
+            if method == "POST" and response.status_code != 429:
+                break
+            time.sleep(self.retry_after(response, 2 * (attempt + 1)))
         if response.status_code >= 400:
             raise GitLabError(method, path, response.status_code, response.text[:300])
         return response
+
+    @staticmethod
+    def retry_after(response, default):
+        try:
+            return min(int(response.headers.get("Retry-After", "")), 15)
+        except ValueError:
+            return default
 
     def get(self, path, **params):
         return self.request("GET", path, params=params or None).json()
@@ -83,11 +103,15 @@ class GitLab:
     def group_by_path(self, full_path):
         return self.get_optional(f"/groups/{self.encoded(full_path)}")
 
+    @staticmethod
+    def subgroup_defaults():
+        return {"project_creation_level": PROJECT_CREATION_BY_OWNERS,
+                "subgroup_creation_level": SUBGROUP_CREATION_BY_OWNERS,
+                "request_access_enabled": False}
+
     def ensure_subgroup(self, parent_id, path, name, **attrs):
         """Создаёт подгруппу, если её нет. Возвращает (group, created)."""
-        attrs = {"project_creation_level": PROJECT_CREATION_BY_OWNERS,
-                 "subgroup_creation_level": SUBGROUP_CREATION_BY_OWNERS,
-                 "request_access_enabled": False, **attrs}
+        attrs = {**self.subgroup_defaults(), **attrs}
         for group in self.get_all(f"/groups/{parent_id}/subgroups", search=path):
             if group["path"] == path:
                 return self._align_group(group, attrs), False

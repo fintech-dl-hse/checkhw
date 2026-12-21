@@ -20,3 +20,4 @@ grade:
     paths:
       - executed.ipynb
       - grade.json
+      - hook.json

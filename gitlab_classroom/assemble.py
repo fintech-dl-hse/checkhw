@@ -8,6 +8,8 @@
   * README.md с инструкцией для студента.
 """
 
+import base64
+import hashlib
 import json
 import subprocess
 import tempfile
@@ -17,7 +19,6 @@ from .settings import PACKAGE_DIR, TEMPLATES_DIR
 
 SKIP_DIRS = {".git", ".github"}
 RUNNER_FILES = ("gitlab_classroom/__init__.py", "gitlab_classroom/grade.py", "gitlab_classroom/hook.py")
-README_REPLACE_BELOW = 100  # символов: шаблонный README короче — заменяем инструкцией
 
 
 def clone_template(hw, github_token, dest):
@@ -57,9 +58,7 @@ def render_readme(hw, settings):
 def build_files(hw, settings, template_dir):
     """Полный набор файлов эталона: путь -> содержимое (str или bytes)."""
     files = dict(template_files(template_dir))
-    if len(files.get("README.md", b"")) < README_REPLACE_BELOW:
-        del files["README.md"]
-    files["README.md"] = render_readme(hw, settings)
+    files["README.md"] = render_readme(hw, settings)  # шаблонный README заменяем инструкцией
     files[".gitlab-ci.yml"] = render_stub(hw, settings)
     files["homework.json"] = json.dumps(hw.shipped_config(), ensure_ascii=False, indent=2) + "\n"
     for name in RUNNER_FILES:
@@ -69,55 +68,69 @@ def build_files(hw, settings, template_dir):
 
 def check_notebook(hw, template_dir):
     """Сверяет описание домашки с шаблонным ноутбуком. Возвращает отчёт для печати."""
-    from .grade import cell_text, split_test_cell  # noqa: WPS433 — grade.py автономен, импорт без окружения
+    from .grade import cell_text, is_solution_cell, split_test_cell  # noqa: WPS433 — grade.py автономен
 
     notebook = json.loads((Path(template_dir) / hw.notebook).read_text(encoding="utf-8"))
+    cells = notebook["cells"]
     problems = []
+    solution_at = set()
     for marker in hw.solution_markers:
-        hits = [i for i, c in enumerate(notebook["cells"]) if c["cell_type"] == "code" and marker in cell_text(c)]
+        hits = [i for i, c in enumerate(cells) if is_solution_cell(c, marker)]
         if not hits:
             problems.append(f"маркер решения не найден в ноутбуке: {marker}")
-    lines = [f"Ноутбук {hw.notebook}: {len(notebook['cells'])} ячеек"]
+        solution_at.update(hits)
+    lines = [f"Ноутбук {hw.notebook}: {len(cells)} ячеек"]
     for idx, points in sorted(hw.test_cells.items()):
-        cell = notebook["cells"][idx]
+        if idx >= len(cells):
+            problems.append(f"ячейка {idx} — за пределами ноутбука ({len(cells)} ячеек)")
+            continue
+        if idx in solution_at:
+            problems.append(f"ячейка {idx} — и решение, и тестовая: баллы не будут учтены")
+            continue
+        cell = cells[idx]
         if cell["cell_type"] != "code":
             problems.append(f"ячейка {idx} — не код, а {cell['cell_type']}")
             continue
-        setup, tests = split_test_cell(cell_text(cell))
+        _, tests, _ = split_test_cell(cell_text(cell))
         if not tests:
             problems.append(f"ячейка {idx}: нет вызовов test_*() на верхнем уровне — будет считаться одним тестом")
         lines.append(f"  ячейка {idx}: {points:g} баллов, тестов: {len(tests) or 1}"
-                     f" ({', '.join(tests) or 'целиком'})")
+                     f" ({', '.join(name for name, _ in tests) or 'целиком'})")
     total = sum(hw.test_cells.values())
     if total != 100:
         problems.append(f"сумма баллов {total:g}, а не 100")
     return lines, problems
 
 
-def plan_commit(existing, files, delete_extras=True):
-    """Действия для commits API: только изменившееся. existing — путь -> bytes.
+def blob_id(content):
+    """git hash-object без git: так GitLab идентифицирует файлы в repository/tree."""
+    data = content.encode("utf-8") if isinstance(content, str) else content
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
 
-    delete_extras=False — не удалять файлы, которых нет в files (так обновляют
-    репозитории студентов: ноутбук с решением не трогаем).
+
+def plan_commit(files, existing_tree, delete_extras=True):
+    """Действия для commits API: только изменившееся.
+
+    existing_tree — путь -> blob id из repository/tree; содержимое существующих
+    файлов не скачивается, сравнение идёт по хешу. delete_extras=False — не
+    удалять файлы, которых нет в files (так обновляют репозитории студентов:
+    ноутбук с решением не трогаем).
     """
     actions = []
     for path, content in files.items():
-        data = content.encode("utf-8") if isinstance(content, str) else content
-        if existing.get(path) == data:
+        if existing_tree.get(path) == blob_id(content):
             continue
+        data = content.encode("utf-8") if isinstance(content, str) else content
         try:
-            text = data.decode("utf-8")
-            action = {"action": "create" if path not in existing else "update", "file_path": path, "content": text}
+            action = {"action": "create" if path not in existing_tree else "update",
+                      "file_path": path, "content": data.decode("utf-8")}
         except UnicodeDecodeError:
-            import base64  # noqa: WPS433
-
-            action = {"action": "create" if path not in existing else "update", "file_path": path,
+            action = {"action": "create" if path not in existing_tree else "update", "file_path": path,
                       "content": base64.b64encode(data).decode("ascii"), "encoding": "base64"}
         actions.append(action)
     if delete_extras:
-        for path in existing:
-            if path not in files:
-                actions.append({"action": "delete", "file_path": path})
+        actions.extend({"action": "delete", "file_path": path}
+                       for path in existing_tree if path not in files)
     return actions
 
 

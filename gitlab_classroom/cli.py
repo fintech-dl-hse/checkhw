@@ -4,13 +4,19 @@ import argparse
 import sys
 from collections import Counter
 
+import requests
+
 from .assemble import build_files, check_notebook, fetch_existing, plan_commit, with_template
-from .gitlab_api import DEVELOPER, GUEST, REPORTER, ROLE_NAMES, GitLab
+from .gitlab_api import DEVELOPER, GUEST, REPORTER, ROLE_NAMES, GitLab, GitLabError
 from .settings import all_homeworks, load_homework, load_settings
 
 
-def say(dry_run, text):
-    print(("→ " if dry_run else "✓ ") + text)
+def say(text):
+    print(f"✓ {text}")
+
+
+def plan(text):
+    print(f"→ {text}")
 
 
 def root_group(gl, settings):
@@ -22,23 +28,23 @@ def root_group(gl, settings):
 
 def ensure_subgroup(gl, dry_run, parent_id, path, name):
     """Подгруппа потока/исходников; в dry-run отсутствующая подгруппа остаётся None."""
-    if dry_run:
-        found = next((g for g in gl.get_all(f"/groups/{parent_id}/subgroups", search=path) if g["path"] == path), None)
-        if found is None:
-            print(f"→ создать подгруппу {path}")
-        return found
-    group, created = gl.ensure_subgroup(parent_id, path, name)
-    say(False, f"подгруппа {group['full_path']}: {'создана' if created else 'на месте'}")
-    return group
-
-
-def role_or_none(access):
-    return ROLE_NAMES.get(access, "нет")
+    if not dry_run:
+        group, created = gl.ensure_subgroup(parent_id, path, name)
+        say(f"подгруппа {group['full_path']}: {'создана' if created else 'на месте'}")
+        return group
+    found = next((g for g in gl.get_all(f"/groups/{parent_id}/subgroups", search=path) if g["path"] == path), None)
+    if found is None:
+        plan(f"создать подгруппу {path}")
+    else:  # что --apply поправит в настройках существующей подгруппы
+        for key, value in gl.subgroup_defaults().items():
+            if found.get(key) != value:
+                plan(f"подгруппа {found['full_path']}: {key} {found.get(key)} → {value}")
+    return found
 
 
 def plan_role(access, target, what):
     """Строка плана: что уже есть и куда приводим (или «достаточно», если доступ не ниже)."""
-    current = role_or_none(access)
+    current = ROLE_NAMES.get(access, "нет")
     if access is not None and access >= target:
         return f"{what} {current} — достаточно"
     return f"{what} {current} → {ROLE_NAMES[target]}"
@@ -57,28 +63,26 @@ def students_word(n):
 def ensure_student(gl, dry_run, settings, year_group, hw_group, user):
     """Подгруппа <год>/<ник> с ролью Developer и Reporter на hw/. При применении возвращает подгруппу."""
     nick = user["username"]
-    if dry_run:
-        if year_group is None:
-            print(f"→ {nick}: создать подгруппу {settings.students_group}/{nick}, Developer")
-        else:
-            subgroup = gl.group_by_path(f"{year_group['full_path']}/{nick}")
-            if subgroup:
-                access = gl.effective_access(subgroup["id"], user["id"])
-                print(f"→ {nick}: {plan_role(access, DEVELOPER, 'подгруппа ' + subgroup['full_path'] + ', доступ')}")
-            else:
-                print(f"→ {nick}: создать подгруппу {settings.students_group}/{nick}, Developer")
-    else:
+    if not dry_run:
         subgroup, created = gl.ensure_subgroup(year_group["id"], nick, user["name"])
         action = gl.ensure_member(subgroup["id"], user["id"], DEVELOPER)
-        say(False, f"{nick}: подгруппа {subgroup['full_path']} {'создана' if created else 'на месте'}, "
-                   f"Developer — {action}")
-    if hw_group is not None:
-        if dry_run:
-            access = gl.effective_access(hw_group["id"], user["id"])
-            print(f"→ {nick}: {plan_role(access, REPORTER, 'доступ к ' + hw_group['full_path'])}")
+        say(f"{nick}: подгруппа {subgroup['full_path']} {'создана' if created else 'на месте'}, Developer — {action}")
+    elif year_group is None:
+        plan(f"{nick}: создать подгруппу {settings.students_group}/{nick}, Developer")
+    else:
+        subgroup = gl.group_by_path(f"{year_group['full_path']}/{nick}")
+        if subgroup:
+            access = gl.effective_access(subgroup["id"], user["id"])
+            plan(f"{nick}: {plan_role(access, DEVELOPER, 'подгруппа ' + subgroup['full_path'] + ', доступ')}")
         else:
+            plan(f"{nick}: создать подгруппу {settings.students_group}/{nick}, Developer")
+    if hw_group is not None:
+        if not dry_run:
             action = gl.ensure_member(hw_group["id"], user["id"], REPORTER)
-            say(False, f"{nick}: Reporter на {hw_group['full_path']} — {action}")
+            say(f"{nick}: Reporter на {hw_group['full_path']} — {action}")
+        else:
+            access = gl.effective_access(hw_group["id"], user["id"])
+            plan(f"{nick}: {plan_role(access, REPORTER, 'доступ к ' + hw_group['full_path'])}")
     return None if dry_run else subgroup
 
 
@@ -151,22 +155,25 @@ def cmd_sync(gl, settings, args):
         return files
 
     files = with_template(hw, settings, files_of)
-    if args.dry_run:
-        if project is None:
-            print(f"→ создать проект {settings.source_project(hw)} (private, CI выключен)")
-        print(f"→ записать {len(files)} файлов в {settings.source_project(hw)}:")
-        for path in files:
-            print(f"    {path}")
-        return 0
-
     if project is None:
-        project = gl.create_project(hw_group["id"], hw.hw_id, hw.hw_id, builds_access_level="disabled",
-                                    auto_devops_enabled=False)
-        say(False, f"проект {project['path_with_namespace']} создан")
-    existing = fetch_existing(gl, project["id"])
-    actions = plan_commit(existing, files)
+        if args.dry_run:
+            plan(f"создать проект {settings.source_project(hw)} (private, CI выключен)")
+            tree = {}
+        else:
+            project = gl.create_project(hw_group["id"], hw.hw_id, hw.hw_id, builds_access_level="disabled",
+                                        auto_devops_enabled=False)
+            say(f"проект {project['path_with_namespace']} создан")
+            tree = {}
+    else:
+        tree = gl.repository_tree(project["id"])  # пустой репозиторий — {}
+    actions = plan_commit(files, tree)
+    if args.dry_run:
+        plan(f"записать в {settings.source_project(hw)}:")
+        for action in actions or [{"action": "без изменений", "file_path": ""}]:
+            print(f"    {action['action']:6} {action['file_path']}")
+        return 0
     commit = gl.commit(project["id"], f"{hw.hw_id}: эталон для GitLab-класса", actions,
-                       start_branch="main" if existing else None)
+                       start_branch="main" if not tree else None)
     if commit is None:
         print(f"{settings.source_project(hw)}: изменений нет")
     else:
@@ -177,6 +184,22 @@ def cmd_sync(gl, settings, args):
     return 0
 
 
+def update_existing(gl, args, hw, nick, path, project, infra):
+    """Уже выданный проект: с --update подтягивает инфраструктуру (всё, кроме ноутбука) до эталона."""
+    changes = plan_commit(infra, gl.repository_tree(project["id"]), delete_extras=False)
+    if not changes:
+        print(f"  {nick}: {path} на месте")
+        return
+    names = ", ".join(c["file_path"] for c in changes)
+    if not args.update:
+        print(f"  {nick}: {path} уже есть, отличается от эталона ({names}) — обновить: --update")
+    elif args.apply:
+        gl.commit(project["id"], f"{hw.hw_id}: обновление автопроверки", changes)
+        print(f"  ✓ {nick}: {path} обновлён ({names})")
+    else:
+        plan(f"{nick}: обновить {path} ({names})")
+
+
 def cmd_release(gl, settings, args):
     hw = load_homework(args.homework)
     source = gl.project_by_path(settings.source_project(hw))
@@ -185,7 +208,7 @@ def cmd_release(gl, settings, args):
     files = fetch_existing(gl, source["id"])
     if not files:
         raise SystemExit(f"Эталон {settings.source_project(hw)} пуст")
-    actions = plan_commit({}, files)
+    actions = plan_commit(files, {})
     # Ноутбук с заданием — единственный файл, который студент пишет сам; при обновлении его не трогаем.
     infra = {path: content for path, content in files.items() if path != hw.notebook}
 
@@ -209,33 +232,19 @@ def cmd_release(gl, settings, args):
             update_existing(gl, args, hw, nick, path, project, infra)
             continue
         if not args.apply:
-            print(f"→ {nick}: создать {path}, защитить main, разрешить job token")
+            plan(f"{nick}: создать {path}, защитить main, разрешить job token")
             continue
         project = gl.create_project(subgroup["id"], hw.hw_id, hw.hw_id, builds_access_level="enabled",
                                     auto_devops_enabled=False, auto_cancel_pending_pipelines="enabled")
         gl.protect_branch(project["id"])
-        gl.commit(project["id"], f"{hw.hw_id}: выдача домашки", actions)
+        # Сначала доступ по job token, потом коммит: коммит со стубом сразу создаёт пайплайн,
+        # и его джоб не должен начать клонировать эталон раньше, чем разрешение вступит в силу.
         gl.allow_job_token(source["id"], project["id"])
+        gl.commit(project["id"], f"{hw.hw_id}: выдача домашки", actions)
         print(f"  ✓ {nick}: {project['web_url']}")
     if not args.apply:
         print("Ничего не изменено — это план. Для применения добавьте --apply.")
     return 0
-
-
-def update_existing(gl, args, hw, nick, path, project, infra):
-    """Уже выданный проект: с --update подтягивает инфраструктуру (всё, кроме ноутбука) до эталона."""
-    changes = plan_commit(fetch_existing(gl, project["id"]), infra, delete_extras=False)
-    if not changes:
-        print(f"  {nick}: {path} на месте")
-        return
-    names = ", ".join(c["file_path"] for c in changes)
-    if not args.update:
-        print(f"  {nick}: {path} уже есть, отличается от эталона ({names}) — обновить: --update")
-    elif args.apply:
-        gl.commit(project["id"], f"{hw.hw_id}: обновление автопроверки", changes)
-        print(f"  ✓ {nick}: {path} обновлён ({names})")
-    else:
-        print(f"→ {nick}: обновить {path} ({names})")
 
 
 def build_parser():
@@ -271,8 +280,13 @@ def main(argv=None):
     gl = GitLab(settings.gitlab_url, settings.token)
     try:
         return args.fn(gl, settings, args)
-    except Exception as e:  # noqa: BLE001 — ошибка API должна читаться, а не стеком
-        if hasattr(e, "status"):
-            print(f"Ошибка GitLab: {e}", file=sys.stderr)
-            return 1
-        raise
+    except GitLabError as e:  # ошибка API должна читаться, а не стеком
+        print(f"Ошибка GitLab: {e}", file=sys.stderr)
+        return 1
+    except requests.RequestException as e:
+        print(f"GitLab недоступен: {type(e).__name__}: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

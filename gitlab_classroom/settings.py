@@ -91,20 +91,11 @@ class Settings:
     def students_group(self):
         return f"{self.group}/{self.year}"
 
-    def student_group(self, nick):
-        return f"{self.students_group}/{nick}"
-
     def source_project(self, hw):
         return f"{self.hw_group}/{hw.hw_id}"
 
     def student_project(self, hw, nick):
         return f"{self.students_group}/{nick}/{hw.hw_id}"
-
-    def source_url(self, hw):
-        return f"{self.gitlab_url}/{self.source_project(hw)}"
-
-    def student_url(self, hw, nick):
-        return f"{self.gitlab_url}/{self.student_project(hw, nick)}"
 
 
 def github_token_from_remote():
