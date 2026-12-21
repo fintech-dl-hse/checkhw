@@ -90,3 +90,21 @@ See `.cursor/rules/homeworks-process-overview.mdc` for the full step-by-step pro
 
 - Push to `main` auto-triggers Terraform apply (if `terraform/` changed) and hw-meta sync (if `.github/classroom/` or grades function changed)
 - The sync workflow auto-commits and pushes hw-meta.json + version bumps
+
+## GitLab Classroom (поток 2027)
+
+С 2027 домашки выдаются в GitLab ФКН (https://git.cs.hse.ru); утилита — `gitlab_classroom/`,
+подробности в `gitlab_classroom/README.md`. Шаблоны `fintech-dl-hse/hw-<имя>` и `tests/`
+остаются общими для GitHub- и GitLab-потоков.
+
+- Держи код утилиты только в checkhw: в GitLab лежат эталоны `dl-ftiad/hw/hw-<имя>` и репозитории
+  студентов `dl-ftiad/2027/<ник>/hw-<имя>`, зеркал и расписаний нет.
+- Описывай домашку в `gitlab_classroom/homeworks/<имя>.json` перед `sync <имя>`: ноутбук,
+  `solution_markers`, `test_cells` (номера ячеек эталона → баллы, в сумме 100), теги раннера.
+- Запускай `python3 -m gitlab_classroom sync <имя>` после каждой правки `grade.py`, `hook.py`
+  или `templates/student.gitlab-ci.yml` — в пайплайне студента выполняется копия из эталона.
+- Проверяй правки утилиты тестами `pytest gitlab_classroom/tests` (pytest, nbformat, nbclient, ipykernel).
+- Запускай `roster` / `release` сначала без `--apply`: печатается план, GitLab не меняется.
+- Бери токен GitLab из `~/.config/fintech-dl-course/gitlab.env` (`FINTECH_DL_COURSE_GITLAB_OWNER_TOKEN`),
+  токен GitHub — из URL remote origin (`github_token_from_remote`); в чат, логи и GitLab их не печатай.
+- Не регистрируй раннеры и не задавай `GRADE_HOOK_URL`, пока нет доступа к Яндексу.

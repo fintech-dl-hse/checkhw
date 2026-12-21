@@ -1,0 +1,22 @@
+# Автопроверка домашки. Не редактируйте этот файл: изменённый файл = домашка не засчитана.
+# Скрипт проверки и эталонные тесты берутся из {group}/hw/{hw_id},
+# правки тестов в вашем ноутбуке на результат не влияют.
+grade:
+  tags: [{tags}]
+  timeout: 30m
+  interruptible: true
+  variables:
+    GIT_DEPTH: "1"
+    PYTHON: {python}
+  before_script:
+    - git clone --depth 1 "https://gitlab-ci-token:${{CI_JOB_TOKEN}}@{host}/{group}/hw/{hw_id}.git" /tmp/hw-src
+  script:
+    - $PYTHON /tmp/hw-src/gitlab_classroom/grade.py --source /tmp/hw-src
+  after_script:
+    - $PYTHON /tmp/hw-src/gitlab_classroom/hook.py
+  artifacts:
+    when: always
+    expire_in: 1 month
+    paths:
+      - executed.ipynb
+      - grade.json

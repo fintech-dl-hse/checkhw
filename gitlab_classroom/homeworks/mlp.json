@@ -1,0 +1,6 @@
+{
+  "notebook": "hw_mlp.ipynb",
+  "solution_markers": ["class MyLinear(nn.Module):", "class MyMLP(nn.Module):"],
+  "test_cells": {"2": 50, "5": 25, "6": 25},
+  "tags": ["course-cpu"]
+}
