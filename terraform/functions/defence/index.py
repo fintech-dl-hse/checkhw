@@ -1,0 +1,177 @@
+"""Defence grades page for assistants (Yandex Cloud Function, HTTP).
+
+GET  /?token=...        sets the session cookie, redirects to /
+GET  /                  redirect to the assistant's first homework
+GET  /hw/<name>         page for one homework
+GET  /api/hw/<name>     its table as JSON
+POST /api/grade         {hw, nick, score, comment, rev}
+
+The token in the link only says who the assistant is; which homeworks they
+take is listed next to their name in ASSISTANT_TOKENS.
+"""
+
+import base64
+import json
+import os
+
+from autograder import load_homeworks, load_runs
+from page import error_page, page
+from store import Conflict, ValidationError, final_grade, load_assistants, make_store, validate_grade
+
+COOKIE = 'defence_token'
+
+_state = None
+
+
+def load_roster():
+    """Optional nick -> full name, from the `ROSTER` env var as JSON."""
+    raw = (os.environ.get('ROSTER') or '').strip()
+    return {str(k): str(v) for k, v in json.loads(raw).items()} if raw else {}
+
+
+def _init():
+    global _state
+    if _state is None:
+        _state = {
+            'assistants': load_assistants(),
+            'homeworks': load_homeworks(),
+            'store': make_store(),
+            'runs': load_runs(),
+            'roster': load_roster(),
+        }
+    return _state
+
+
+class Request:
+    def __init__(self, event):
+        headers = {k.lower(): v for k, v in (event.get('headers') or {}).items()}
+        self.method = event.get('httpMethod', 'GET')
+        self.path = event.get('path') or (event.get('requestContext', {}).get('http', {}) or {}).get('path', '/')
+        self.query = event.get('queryStringParameters') or {}
+        self.headers = headers
+        self.cookies = {}
+        for part in headers.get('cookie', '').split(';'):
+            if '=' in part:
+                k, v = part.strip().split('=', 1)
+                self.cookies[k] = v
+        self.body = event.get('body') or ''
+        if event.get('isBase64Encoded') and self.body:
+            self.body = base64.b64decode(self.body).decode('utf-8')
+
+
+def _response(status, body, content_type='text/html; charset=utf-8', extra=None):
+    return {
+        'statusCode': status,
+        'headers': {'Content-Type': content_type, 'Cache-Control': 'no-store', **(extra or {})},
+        'body': body,
+    }
+
+
+def _json(status, payload):
+    return _response(status, json.dumps(payload, ensure_ascii=False), 'application/json; charset=utf-8')
+
+
+def _redirect(location, extra=None):
+    return _response(302, '', extra={'Location': location, **(extra or {})})
+
+
+def _assistant_for(req, state):
+    token = req.cookies.get(COOKIE)
+    return token, state['assistants'].get(token)
+
+
+def _table_rows(state, name):
+    hw = state['homeworks'][name]
+    auto = state['runs'].table(name, hw['deadline'], hw['max_points'])
+    grades = state['store'].grades(name)
+    rows = []
+    for nick in sorted(set(auto) | set(grades) | set(state['roster'])):
+        a = auto.get(nick) or {'admission': None, 'best': None, 'runs': 0}
+        grade = grades.get(nick)
+        rows.append({
+            'nick': nick,
+            'fio': state['roster'].get(nick),
+            'admission': a['admission'],
+            'best': a['best'],
+            'runs': a['runs'],
+            'auto_only': final_grade(a['best'], None),
+            'final': final_grade(a['best'], grade['score'] if grade else None),
+            'grade': grade,
+        })
+    return rows
+
+
+class BadScore(Exception):
+    pass
+
+
+def _parse_score(value):
+    if value in (None, ''):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        raise BadScore()
+
+
+def handler(event, context=None):
+    state = _init()
+    req = Request(event)
+    token, assistant = _assistant_for(req, state)
+    path = req.path.rstrip('/') or '/'
+
+    # The link an assistant opens once: exchange the token for a cookie.
+    if req.method == 'GET' and path == '/' and req.query.get('token'):
+        if req.query['token'] not in state['assistants']:
+            return _response(403, error_page('Ссылка недействительна'))
+        return _redirect('/', {
+            'Set-Cookie': f'{COOKIE}={req.query["token"]}; HttpOnly; Secure; SameSite=Lax; Max-Age=15768000; Path=/',
+        })
+
+    if not assistant:
+        return _response(401, error_page('Откройте страницу по личной ссылке из чата'))
+
+    if req.method == 'GET':
+        if path == '/':
+            first = assistant['homeworks'][0] if assistant['homeworks'] else None
+            return _redirect(f'/hw/{first}') if first else _response(403, error_page('Вам не назначены домашки'))
+        if path.startswith('/hw/'):
+            name = path[4:]
+            if name not in assistant['homeworks']:
+                return _response(403, error_page('Эта домашка вам не назначена'))
+            return _response(200, page(name, assistant, state['homeworks']))
+        if path.startswith('/api/hw/'):
+            name = path[8:]
+            if name not in assistant['homeworks']:
+                return _json(403, {'error': 'эта домашка вам не назначена'})
+            return _json(200, {'hw': name, 'rows': _table_rows(state, name)})
+        return _response(404, error_page('Нет такой страницы'))
+
+    if req.method == 'POST' and path == '/api/grade':
+        try:
+            payload = json.loads(req.body)
+        except ValueError:
+            return _json(400, {'error': 'invalid json'})
+        name = str(payload.get('hw', ''))
+        nick = str(payload.get('nick', ''))
+        if name not in assistant['homeworks']:
+            return _json(403, {'error': 'эта домашка вам не назначена'})
+        try:
+            rev = int(payload.get('rev', 0))
+        except (TypeError, ValueError):
+            return _json(400, {'error': 'bad rev'})
+        hw = state['homeworks'].get(name)
+        row_auto = state['runs'].table(name, hw['deadline'], hw['max_points']).get(nick) if hw else None
+        admission = row_auto['admission'] if row_auto else None
+        try:
+            score, comment = validate_grade(_parse_score(payload.get('score')), payload.get('comment'), admission)
+        except (ValidationError, BadScore) as e:
+            return _json(422, {'error': str(e) if isinstance(e, ValidationError) else 'оценка должна быть числом'})
+        try:
+            record = state['store'].set_grade(name, nick, score, comment, assistant['name'], rev)
+        except Conflict as e:
+            return _json(409, {'error': 'оценку уже изменил кто-то другой', 'current': e.current})
+        row = next(r for r in _table_rows(state, name) if r['nick'] == nick)
+        return _json(200, {'ok': True, 'row': row, 'grade': record})
+
+    return _response(405, error_page('Метод не поддерживается'))
