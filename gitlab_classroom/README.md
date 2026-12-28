@@ -24,6 +24,14 @@ python3 -m gitlab_classroom release mlp --student <ник> | --all [--apply]
 python3 -m gitlab_classroom release mlp --all --update [--apply]   # выданные проекты: всё, кроме ноутбука, до эталона
 ```
 
+`welcome --student <ник> | --all [--apply]` — личный репозиторий `2027/<ник>/welcome` с
+README и персональной ссылкой `t.me/<бот>?start=<hash>`: открыв её своим аккаунтом,
+студент привязывает Telegram и получает уведомления об оценках (автогрейдер — новый
+лучший результат; оценка защиты). Hash = усечение HMAC-SHA256(ник, ключ); ключ —
+`FINTECH_DL_COURSE_TELEGRAM_LINK_KEY` в `gitlab.env` (тот же — в секрете функции
+`telegram-bind-tf`), ник бота — `TELEGRAM_BOT_USERNAME` (по умолчанию `fintech_dl_hse_bot`).
+Ссылка детерминирована, поэтому повторный `welcome` ничего не меняет у тех, у кого уже есть.
+
 `roster` и `release` без `--apply` только печатают план. То же самое —
 `scripts/gitlab-classroom`. PAT организации для клонирования шаблонов берётся из
 URL remote origin рабочей копии checkhw (или `GITHUB_TOKEN`).
@@ -96,3 +104,7 @@ pipeline_id, sha, status}`. Функция сама достаёт из GitLab �
   отмашки; `roster` без `--apply` показывает план.
 - Не сделано (ждёт доступа к Яндексу): раннер с тегом `course-cpu`, функция
   `gitlab_grade_hook` и её `read_api`-токен в Lockbox, `GRADE_HOOK_URL`.
+- Уведомления (28.12.2026, ждёт доступа к Яндексу): `welcome`, функция
+  `telegram_notify` (привязка по hash + разбор очереди `notifications` по таймеру),
+  команда бота `/start <hash>` в assistant_bot; нужно `welcome --all --apply`
+  и секрет Vault с `TELEGRAM_BOT_TOKEN` бота курса и `TELEGRAM_LINK_KEY`.

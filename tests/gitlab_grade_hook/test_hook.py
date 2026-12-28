@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 FUNC = Path(__file__).resolve().parents[2] / 'terraform' / 'functions'
+sys.path.insert(0, str(FUNC / 'telegram_notify'))   # notify.py едет в этом zip
 sys.path.insert(0, str(FUNC / 'gitlab_grade_hook'))
 os.environ['GITLAB_HOOK_LOCAL'] = '1'
 
@@ -52,7 +53,7 @@ class Parsing(unittest.TestCase):
 class Flow(unittest.TestCase):
     def setUp(self):
         index.STATE.clear()
-        index.STATE['log'] = index.MemoryLog()
+        index._init()   # memory log + memory notifier
         self.job = {'status': 'success', 'finished_at': '2027-01-20T10:00:00.000Z', 'pipeline': {'id': 7},
                     'commit': {'id': 'abc'}}
 
@@ -64,6 +65,7 @@ class Flow(unittest.TestCase):
         row = index.STATE['log'].rows[('mlp', 'ivanov', '42')]
         self.assertEqual((row['score'], row['max_score'], row['job_status']), (80.0, 100.0, 'success'))
         self.assertEqual(row['completed_at'], '2027-01-20T10:00:00.000Z')
+        self.assertEqual(index.STATE['notifier'].sent, [('ivanov', 'Автогрейдер, домашка mlp: 80/100 — это ваш лучший результат на сейчас.')])
 
     def test_failed_job_without_grade(self):
         self.job['status'] = 'failed'
@@ -73,6 +75,18 @@ class Flow(unittest.TestCase):
         row = index.STATE['log'].rows[('mlp', 'ivanov', '43')]
         self.assertIsNone(row['score'])
         self.assertEqual(row['job_status'], 'failed')
+
+    def test_only_new_best_is_notified(self):
+        index.set_gitlab(FakeGitLab(self.job, 'GRADE 60/100\n'))
+        call({'CI_PROJECT_PATH': 'dl-ftiad/2027/ivanov/hw-mlp', 'CI_JOB_ID': '50'})
+        self.assertEqual(len(index.STATE['notifier'].sent), 1)   # first graded run is the best one
+        index.set_gitlab(FakeGitLab(self.job, 'GRADE 50/100\n'))
+        call({'CI_PROJECT_PATH': 'dl-ftiad/2027/ivanov/hw-mlp', 'CI_JOB_ID': '51'})
+        self.assertEqual(len(index.STATE['notifier'].sent), 1)   # worse: silent
+        index.set_gitlab(FakeGitLab(self.job, 'GRADE 90/100\n'))
+        call({'CI_PROJECT_PATH': 'dl-ftiad/2027/ivanov/hw-mlp', 'CI_JOB_ID': '52'})
+        self.assertEqual(len(index.STATE['notifier'].sent), 2)
+        self.assertEqual(index.STATE['log'].best('mlp', 'ivanov'), 0.9)
 
     def test_running_job_is_refused(self):
         self.job['status'] = 'running'

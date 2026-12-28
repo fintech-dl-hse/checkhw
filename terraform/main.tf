@@ -304,3 +304,70 @@ resource "yandex_function" "results2027-tf" {
         zip_filename = "functions/results2027.zip"
     }
 }
+
+variable "telegram_secrets" {
+    type    = string
+    default = ""   # id секрета Vault с ключами TELEGRAM_BOT_TOKEN (бот курса) и TELEGRAM_LINK_KEY
+}
+
+# Привязка Telegram: бот зовёт её, когда студент открыл t.me/<бот>?start=<hash>.
+# Хеш — сам пропуск, токен бота этой функции не нужен.
+resource "yandex_function" "telegram-bind-tf" {
+    count              = var.telegram_secrets == "" ? 0 : 1
+    name               = "telegram-bind-tf"
+    description        = "Bind a Telegram chat to a student by the link hash (called by the course bot)"
+    runtime            = "python314"
+    entrypoint         = "index.handler_bind"
+    memory             = "128"
+    execution_timeout  = "30"
+    service_account_id = "ajeg6pgmfcbnqvosbefc"
+    environment = {
+        YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
+        YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
+        ROSTER       = var.roster_json
+    }
+    secrets {
+        id                   = var.telegram_secrets
+        key                  = "TELEGRAM_LINK_KEY"
+        environment_variable = "TELEGRAM_LINK_KEY"
+    }
+    content {
+        zip_filename = "functions/telegram_notify.zip"
+    }
+}
+
+# Разбор очереди уведомлений: каждую минуту, с токеном бота.
+resource "yandex_function" "telegram-drain-tf" {
+    count              = var.telegram_secrets == "" ? 0 : 1
+    name               = "telegram-drain-tf"
+    description        = "Send queued notifications to bound Telegram chats (timer)"
+    runtime            = "python314"
+    entrypoint         = "index.handler_drain"
+    memory             = "128"
+    execution_timeout  = "60"
+    service_account_id = "ajeg6pgmfcbnqvosbefc"
+    environment = {
+        YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
+        YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
+        ROSTER       = var.roster_json
+    }
+    secrets {
+        id                   = var.telegram_secrets
+        key                  = "TELEGRAM_BOT_TOKEN"
+        environment_variable = "TELEGRAM_BOT_TOKEN"
+    }
+    content {
+        zip_filename = "functions/telegram_notify.zip"
+    }
+}
+
+resource "yandex_function_trigger" "telegram-drain-timer" {
+    count           = var.telegram_secrets == "" ? 0 : 1
+    name            = "telegram-drain-timer"
+    description     = "Drain the notification queue every minute"
+    function_id     = yandex_function.telegram-drain-tf[0].id
+    service_account_id = "ajeg6pgmfcbnqvosbefc"
+    timer {
+        cron_expression = "* * * * *"
+    }
+}

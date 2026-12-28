@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 FUNC = Path(__file__).resolve().parents[2] / 'terraform' / 'functions' / 'defence'
+sys.path.insert(0, str(FUNC.parent / 'telegram_notify'))   # notify.py едет в этом zip
 sys.path.insert(0, str(FUNC))
 
 import autograder  # noqa: E402

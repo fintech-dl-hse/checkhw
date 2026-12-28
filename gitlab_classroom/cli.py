@@ -8,6 +8,7 @@ import requests
 
 from .assemble import build_files, check_notebook, fetch_existing, plan_commit, with_template
 from .gitlab_api import DEVELOPER, GUEST, REPORTER, ROLE_NAMES, GitLab, GitLabError
+from . import links
 from .settings import all_homeworks, load_homework, load_settings
 
 
@@ -247,6 +248,52 @@ def cmd_release(gl, settings, args):
     return 0
 
 
+def cmd_welcome(gl, settings, args):
+    """Личный репозиторий welcome с персональной ссылкой бота; ссылка детерминирована ключом."""
+    key = links.link_key()
+    root = root_group(gl, settings)
+    hw_group = gl.group_by_path(settings.hw_group)
+    year_group = ensure_subgroup(gl, not args.apply, root["id"], settings.year, settings.year)
+    if args.all:
+        users = students_of(gl, root)
+    else:
+        users = [u for nick in args.student for u in gl.get_all("/users", username=nick)]
+        missing = set(args.student) - {u["username"] for u in users}
+        if missing:
+            raise SystemExit(f"Не найдены в GitLab: {', '.join(sorted(missing))} (нужно войти на git.cs.hse.ru)")
+    print(f"Приветственные репозитории: {len(users)} {students_word(len(users))}")
+    for user in users:
+        nick = user["username"]
+        subgroup = ensure_student(gl, not args.apply, settings, year_group, hw_group, user)
+        path = f"{settings.students_group}/{nick}/welcome"
+        readme = links.welcome_readme(nick, key)
+        project = gl.project_by_path(path) if not args.apply else None
+        if not args.apply:
+            if project is not None:
+                current = gl.read_file(project["id"], "README.md")
+                if current == readme:
+                    print(f"  {nick}: {path} на месте")
+                else:
+                    plan(f"{nick}: обновить README в {path}")
+            else:
+                plan(f"{nick}: создать {path} с README и ссылкой")
+            continue
+        project = gl.project_by_path(path)
+        if project is None:
+            project = gl.create_project(subgroup["id"], "welcome", "welcome", builds_access_level="disabled",
+                                        auto_devops_enabled=False)
+            gl.commit(project["id"], "welcome: персональная ссылка бота", [{"action": "create", "file_path": "README.md", "content": readme}])
+            print(f"  ✓ {nick}: {project['web_url']}")
+        elif gl.read_file(project["id"], "README.md") != readme:
+            gl.commit(project["id"], "welcome: обновление ссылки", [{"action": "update", "file_path": "README.md", "content": readme}])
+            print(f"  ✓ {nick}: {path} обновлён")
+        else:
+            print(f"  {nick}: {path} на месте")
+    if not args.apply:
+        print("Ничего не изменено — это план. Для применения добавьте --apply.")
+    return 0
+
+
 def build_parser():
     parser = argparse.ArgumentParser(prog="gitlab-classroom",
                                      description="Выдача и автопроверка домашек в GitLab ФКН")
@@ -271,6 +318,12 @@ def build_parser():
     release.add_argument("--update", action="store_true",
                          help="уже выданные проекты: подтянуть всё, кроме ноутбука, до эталона")
     release.set_defaults(fn=cmd_release)
+    welcome = sub.add_parser("welcome", help="личный репозиторий welcome с ссылкой бота для уведомлений")
+    who = welcome.add_mutually_exclusive_group(required=True)
+    who.add_argument("--student", action="append", default=[], metavar="NICK", help="ник студента (можно несколько)")
+    who.add_argument("--all", action="store_true", help="все студенты ростера")
+    welcome.add_argument("--apply", action="store_true", help="изменить, а не только показать план")
+    welcome.set_defaults(fn=cmd_welcome)
     return parser
 
 

@@ -22,6 +22,8 @@ import threading
 
 import requests
 
+from notify import grade_text, make_notifier
+
 STATE = {}
 
 GRADE_RE = re.compile(r'^GRADE\s+(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)', re.M)
@@ -96,10 +98,25 @@ class MemoryLog:
         with self._lock:
             self.rows[(row['hw'], row['nick'], row['job_id'])] = row
 
+    def best(self, hw, nick):
+        """Доля от максимума лучшего прогона студента (0..1) или None, если прогонов с оценкой нет."""
+        scores = [r['score'] / r['max_score'] for r in self.rows.values()
+                  if (r['hw'], r['nick']) == (hw, nick) and r['score'] is not None]
+        return max(scores) if scores else None
+
 
 class YdbLog:
     def __init__(self, pool):
         self.pool = pool
+
+    def best(self, hw, nick):
+        result = self.pool.execute_with_retries('''
+            DECLARE $hw as UTF8;
+            DECLARE $nick as UTF8;
+            SELECT score, max_score FROM gitlab_grade_events WHERE hw = $hw AND nick = $nick;
+        ''', {'$hw': hw, '$nick': nick})
+        scores = [r.score / r.max_score for r in result[0].rows if r.score is not None]
+        return max(scores) if scores else None
 
     def write(self, row):
         self.pool.execute_with_retries('''
@@ -140,6 +157,8 @@ def make_log():
 
 def _init():
     if 'log' not in STATE:
+        STATE['log'] = make_log()
+        STATE['notifier'] = make_notifier('GITLAB_HOOK_LOCAL', pool=getattr(STATE['log'], 'pool', None))
         STATE['log'] = make_log()
         STATE['gitlab'] = STATE.get('gitlab') or GitLab(os.getenv('GITLAB_URL', 'https://git.cs.hse.ru'),
                                                         os.getenv('GITLAB_TOKEN', ''))
@@ -190,7 +209,15 @@ def handler(event, context=None):
         # GitLab is down: 5xx tells hook.py to retry on its side.
         return {'statusCode': 502, 'headers': {'Content-Type': 'text/plain; charset=utf-8'},
                 'body': f'GitLab: {e.__class__.__name__}'}
-    state['log'].write(row)
+    # Студенту — только когда результат стал лучшим: не слушать каждый прогон.
+    if row['score'] is not None:
+        share = row['score'] / row['max_score']
+        before = state['log'].best(row['hw'], row['nick'])
+        state['log'].write(row)
+        if before is None or share > before:
+            state['notifier'].enqueue(row['nick'], grade_text(row['hw'], row['score'], row['max_score']))
+    else:
+        state['log'].write(row)
     return {'statusCode': 200, 'headers': {'Content-Type': 'application/json; charset=utf-8'},
             'body': json.dumps({'hw': row['hw'], 'nick': row['nick'], 'score': row['score'],
                                 'max_score': row['max_score']}, ensure_ascii=False)}

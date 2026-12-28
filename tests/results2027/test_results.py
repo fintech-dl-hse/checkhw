@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 FUNC = Path(__file__).resolve().parents[2] / 'terraform' / 'functions'
+sys.path.insert(0, str(FUNC / 'telegram_notify'))   # notify.py едет в этом zip
 sys.path.insert(0, str(FUNC / 'defence'))
 sys.path.insert(0, str(FUNC / 'results2027'))
 

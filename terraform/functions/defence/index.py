@@ -15,6 +15,7 @@ import json
 import os
 
 from autograder import load_homeworks, load_runs
+from notify import defence_text, make_notifier
 from page import error_page, page
 from store import Conflict, ValidationError, final_grade, load_assistants, make_store, score_ceiling, validate_grade
 
@@ -38,7 +39,9 @@ def _init():
             'store': make_store(),
             'runs': load_runs(),
             'roster': load_roster(),
+            'notifier': None,  # set below, once the store exists
         }
+        _state['notifier'] = make_notifier('DEFENCE_LOCAL', pool=getattr(_state['store'], 'pool', None))
     return _state
 
 
@@ -179,6 +182,7 @@ def handler(event, context=None):
             record = state['store'].set_grade(name, nick, score, comment, assistant['name'], rev)
         except Conflict as e:
             return _json(409, {'error': 'оценку уже изменил кто-то другой', 'current': e.current})
+        state['notifier'].enqueue(nick, defence_text(name, score, comment))
         row = next(r for r in _table_rows(state, name) if r['nick'] == nick)
         return _json(200, {'ok': True, 'row': row, 'grade': record})
 

@@ -49,4 +49,6 @@ python3 -m unittest tests.defence.test_defence
 Прогоны автогрейдера читаются из `gitlab_grade_events` (её заполняет `gitlab_grade_hook`),
 таблица результатов для студентов — отдельная функция `functions/results2027` (тот же
 `store.final_grade`, локально — `/results` в `scripts/defence_local.py`).
-Не сделано: деплой (нет доступа к Яндексу), уведомление студента ботом.
+Каждая сохранённая оценка защиты попадает в очередь `notifications` (`notify.py`, общий с
+`gitlab_grade_hook` и `telegram_notify`); разбирает её таймерная функция `telegram-drain-tf`.
+Не сделано: деплой (нет доступа к Яндексу).
