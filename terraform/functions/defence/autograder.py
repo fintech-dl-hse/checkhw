@@ -22,6 +22,7 @@ def load_homeworks():
       undefended  fraction of the best run without a defence, 0 by default
       cap         what limits the defence score: "deadline" (default), "best", "max"
       defence_minutes  time budget for one defence on the page, 10 by default
+      bonus       true for a bonus homework: shown apart, not in the total
     """
     raw = os.getenv('HOMEWORKS', '').strip()
     if not raw:

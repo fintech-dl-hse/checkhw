@@ -46,5 +46,7 @@ python3 scripts/defence_local.py            # http://localhost:8765/?token=vadim
 python3 -m unittest tests.defence.test_defence
 ```
 
-Не сделано: чтение прогонов автогрейдера из YDB (`autograder.load_runs`), ресурс в
-`main.tf`, уведомление студента ботом.
+Прогоны автогрейдера читаются из `gitlab_grade_events` (её заполняет `gitlab_grade_hook`),
+таблица результатов для студентов — отдельная функция `functions/results2027` (тот же
+`store.final_grade`, локально — `/results` в `scripts/defence_local.py`).
+Не сделано: деплой (нет доступа к Яндексу), уведомление студента ботом.

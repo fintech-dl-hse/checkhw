@@ -6,6 +6,7 @@ zip-functions:
 	(rm functions/letters.zip || true)  && zip -rj functions/letters.zip functions/letters
 	(rm functions/gitlab_grade_hook.zip || true)  && zip -rj functions/gitlab_grade_hook.zip functions/gitlab_grade_hook
 	(rm functions/defence.zip || true)  && zip -rj functions/defence.zip functions/defence
+	(rm functions/results2027.zip || true)  && zip -rj functions/results2027.zip functions/results2027 functions/defence/store.py functions/defence/autograder.py
 
 validate: zip-functions
 	terraform validate

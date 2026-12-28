@@ -2,10 +2,11 @@
 """Run the defence grades page locally, without Yandex Cloud.
 
 Serves `terraform/functions/defence` on http://localhost:8765 with in-memory
-grades and made-up autograder runs. Opening links:
+grades and made-up autograder runs, and the results page under /results. Opening links:
 
     http://localhost:8765/?token=vadim-demo   (mlp, weight-init)
     http://localhost:8765/?token=semyon-demo  (optimization)
+    http://localhost:8765/results             (public results table; /results?d=1 — detailed)
 
 The deadlines are shifted so that one homework is already in its defence week.
 """
@@ -130,7 +131,11 @@ class Handler(BaseHTTPRequestHandler):
             'body': self.rfile.read(length).decode('utf-8') if length else '',
             'isBase64Encoded': False,
         }
-        result = index.handler(event)
+        if path.startswith('/results'):
+            event['path'] = path[len('/results'):] or '/'
+            result = results.handler(event)
+        else:
+            result = index.handler(event)
         body = result['body'].encode('utf-8')
         self.send_response(result['statusCode'])
         for key, value in result['headers'].items():
@@ -148,6 +153,8 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == '__main__':
     configure()
     import index  # the handler resolves it as a module global
+    sys.path.insert(0, str(ROOT / 'terraform' / 'functions' / 'results2027'))
+    import results
     seed(index._init()['store'])
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
     server = ThreadingHTTPServer(('127.0.0.1', port), Handler)

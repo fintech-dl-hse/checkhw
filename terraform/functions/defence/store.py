@@ -238,9 +238,17 @@ def load_assistants():
     return out
 
 
+_LOCAL_STORE = None
+
+
 def make_store():
     if os.getenv('DEFENCE_LOCAL') == '1':
-        return MemoryStore()
+        # One store for every caller in the process: the defence page and the
+        # results page must see the same grades locally.
+        global _LOCAL_STORE
+        if _LOCAL_STORE is None:
+            _LOCAL_STORE = MemoryStore()
+        return _LOCAL_STORE
     import ydb
     import ydb.iam
 

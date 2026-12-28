@@ -280,3 +280,27 @@ resource "yandex_function" "defence-tf" {
         zip_filename = "functions/defence.zip"
     }
 }
+
+variable "roster_json" {
+    type    = string
+    default = ""   # JSON {"<ник GitLab>": "ФИО"} — имена в таблице результатов
+}
+
+resource "yandex_function" "results2027-tf" {
+    name               = "results2027-tf"
+    description        = "Results table for the 2027 flow: autograder runs + defence grades, public"
+    runtime            = "python314"
+    entrypoint         = "results.handler"
+    memory             = "128"
+    execution_timeout  = "60"
+    service_account_id = "ajeg6pgmfcbnqvosbefc"
+    environment = {
+        YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
+        YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
+        HOMEWORKS    = "[]"   # same list as defence-tf
+        ROSTER       = var.roster_json
+    }
+    content {
+        zip_filename = "functions/results2027.zip"
+    }
+}
