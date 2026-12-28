@@ -94,14 +94,15 @@ tr.sel td:first-child { box-shadow: inset 4px 0 0 var(--accent); }
 a.row, a.row:visited, a.row:hover { color: inherit; text-decoration: none; display: table-row; }
 a.row:hover td { background: var(--accent-glow); }
 .back { font-size: 0.9rem; color: var(--accent); text-decoration: none; font-weight: 600; }
-.focus .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 1rem; }
-.timer { font-variant-numeric: tabular-nums; font-size: 2rem; font-weight: 700; color: var(--ok); background: var(--surface);
-         border: 1px solid var(--border); border-radius: var(--radius); padding: 0.4rem 1.2rem; white-space: nowrap; }
+.focus .top { margin-bottom: 0.6rem; }
+.timer { position: absolute; top: 1.3rem; right: 1.6rem; text-align: center; font-variant-numeric: tabular-nums; font-size: 1.9rem; font-weight: 700;
+         line-height: 1.1; color: var(--ok); background: var(--surface2); border-radius: 10px; padding: 0.5rem 1rem; white-space: nowrap; }
 .timer.warn { color: var(--warn); }
 .timer.over { color: var(--bad); background: var(--bad-bg); border-color: var(--bad); }
 .timer small { display: block; font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-dim); text-align: center; }
 .focus .panel { max-width: 860px; margin: 3vh auto 0; }
-.focus .panel .card { padding: 1.6rem 1.8rem; }
+.focus .panel .card { padding: 1.6rem 1.8rem; position: relative; }
+.focus .panel h2 { padding-right: 9rem; }
 .panel .back { display: inline-block; margin-bottom: 0.8rem; }
 .panel .done { font-size: 1.05rem; color: var(--ok); font-weight: 600; margin-left: 0.4rem; }
 """
@@ -365,14 +366,12 @@ LIST = '''    <div class="container">
 FOCUS = '''    <div class="focus">
     <div class="container">
         <div class="top">
-            <div>
-                <a class="back" href="/hw/{name}">← все студенты</a>
-                <p class="sub">Защита · {name} · {assistant}</p>
-            </div>
-            <div class="timer" id="timer"></div>
+            <a class="back" href="/hw/{name}">← все студенты</a>
+            <p class="sub">Защита · {name} · {assistant}</p>
         </div>
         <aside class="panel">
         <div class="card">
+            <div class="timer" id="timer"></div>
             <h2 id="name">…</h2>
             <div class="nick" id="nick"></div>
             <div class="facts">
