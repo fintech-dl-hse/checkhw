@@ -14,7 +14,7 @@ STYLE = """
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--bg);
        color: var(--text); line-height: 1.5; }
-.container { max-width: 1360px; margin: 0 auto; padding: 2rem 1.5rem 4rem; }
+.container { max-width: 1800px; margin: 0 auto; padding: 2rem 1.5rem 4rem; }
 header { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; margin-bottom: 1.5rem; flex-wrap: wrap; }
 h1 { font-size: 1.75rem; font-weight: 700; letter-spacing: -0.02em;
      background: linear-gradient(135deg, var(--accent), var(--purple)); -webkit-background-clip: text;
@@ -59,37 +59,58 @@ tr.off { color: var(--text-dim); background: #fafbfc; }
 .badge.ok { background: var(--ok-bg); color: var(--ok); }
 .badge.warn { background: var(--warn-bg); color: var(--warn); }
 .badge.off { background: var(--surface2); color: var(--text-dim); }
-.gform { display: flex; gap: 0.4rem; align-items: center; }
-.gform input[type=number] { width: 5.2rem; }
-.gform input[type=text] { width: 20rem; }
-.gform input { font: inherit; font-size: 0.9rem; border: 1px solid var(--border); border-radius: 8px; padding: 0.4rem 0.6rem; }
-.gform input:disabled { background: var(--surface2); color: var(--text-dim); }
-.gform .btn { padding: 0.4rem 0.8rem; }
-.gform .btn.save { visibility: hidden; }
-.gcell .btn.save { background: var(--surface); color: var(--text-dim); border-color: transparent; visibility: hidden; }
-tr:has(.gform.dirty) .btn.save { visibility: visible; }
-tr:has(.gform.dirty) .btn.save:hover { color: var(--text); }
-tr.dirty-row .btn.save { background: var(--accent); color: #fff; }
-.note { font-size: 0.8rem; margin-top: 0.2rem; }
+tr.pick { cursor: pointer; }
+tr.pick:hover td { background: var(--accent-glow); }
+tr.sel td { background: var(--accent-glow); }
+tr.sel td:first-child { box-shadow: inset 4px 0 0 var(--accent); }
+.cmt { max-width: 22rem; overflow: hidden; text-overflow: ellipsis; color: var(--text-dim); font-size: 0.84rem; font-weight: 500; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 1rem; align-items: start; }
+@media (max-width: 1100px) { .layout { grid-template-columns: 1fr; } .panel { position: static; } }
+.panel { position: sticky; top: 1rem; }
+.panel .card { padding: 1.1rem 1.2rem; overflow: visible; }
+.panel h2 { font-size: 1.15rem; margin-bottom: 0.1rem; }
+.panel .nick { color: var(--text-dim); font-size: 0.85rem; margin-bottom: 0.8rem; }
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-bottom: 0.6rem; }
+.fact { background: var(--surface2); border-radius: 8px; padding: 0.5rem 0.7rem; }
+.fact .l { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-dim); }
+.fact .v { font-size: 1.15rem; font-weight: 700; }
+.panel label { display: block; font-size: 0.82rem; color: var(--text-dim); margin: 0.7rem 0 0.25rem; }
+.panel input[type=number] { font: inherit; font-size: 1.3rem; font-weight: 700; width: 9rem; border: 1px solid var(--border);
+       border-radius: 8px; padding: 0.45rem 0.7rem; }
+.panel textarea { font: inherit; font-size: 0.95rem; width: 100%; min-height: 10rem; resize: vertical; border: 1px solid var(--border);
+       border-radius: 8px; padding: 0.6rem 0.7rem; }
+.panel .actions { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; margin-top: 1rem; }
+.panel .btn.primary { padding: 0.6rem 1.4rem; }
+.panel .prev { font-size: 0.84rem; color: var(--text-dim); margin-top: 0.9rem; line-height: 1.45; }
+.panel .empty { color: var(--text-dim); padding: 1.5rem 0; text-align: center; }
+.note { font-size: 0.85rem; }
 .note.ok { color: var(--ok); }
 .note.err { color: var(--bad); }
-.note.old { color: var(--text-dim); }
 .help { margin-top: 0.8rem; font-size: 0.86rem; color: var(--text-dim); }
 .center { min-height: 70vh; display: flex; align-items: center; justify-content: center; }
 .alert { background: var(--bad-bg); border: 2px solid var(--bad); border-radius: var(--radius); color: var(--bad);
          padding: 1.2rem 1.6rem; font-weight: 600; max-width: 30rem; text-align: center; }
 """
-
 SCRIPT = r"""
 const HW = __HW__;
 const MODE = __MODE__;   // "defence" — assistants grade the defence; "autograder" — no defence
 const OPEN = __OPEN__;   // deadline not reached yet: defence comes later
 const AUTO = MODE === 'autograder';
-const state = {rows: [], filter: AUTO ? 'all' : (new URLSearchParams(location.search).get('f') || 'todo'), q: ''};
+const params = new URLSearchParams(location.search);
+const state = {rows: [], filter: AUTO ? 'all' : (params.get('f') || 'todo'), q: '', u: params.get('u') || ''};
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = v => v === null || v === undefined ? '—' : (Math.round(v * 100) / 100).toLocaleString('ru-RU');
 const who = r => r.fio || r.nick;
+const byNick = n => state.rows.find(r => r.nick === n);
+
+// The selected student lives in the URL, so a reload keeps them open.
+function setUrl(nick) {
+    const p = new URLSearchParams(location.search);
+    if (nick) p.set('u', nick); else p.delete('u');
+    if (state.filter !== 'todo') p.set('f', state.filter); else p.delete('f');
+    history.replaceState(null, '', location.pathname + '?' + p);
+}
 
 function statusOf(r) {
     if (AUTO) return r.best > 0 ? ['ok', 'автогрейдер'] : r.runs ? ['warn', 'нет результата'] : ['off', 'нет прогонов'];
@@ -113,60 +134,85 @@ function visible(r) {
 function rowHtml(r) {
     const [cls, label] = statusOf(r);
     const g = r.grade || {};
-    const reason = !r.admitted && r.runs ? ' title="Нет успешного прогона до дедлайна"' : '';
-    const by = g.assistant ? ` title="${esc(g.assistant)}, ${new Date(g.updated_at * 1000).toLocaleString('ru-RU')}${g.comment ? ' — ' + esc(g.comment) : ''}"` : '';
-    const when = g.assistant ? esc(g.assistant) + ' · ' + new Date(g.updated_at * 1000).toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'}) : '';
-    const form = AUTO ? '' : `
-      <td><form class="gform" data-nick="${esc(r.nick)}" data-rev="${g.rev || 0}">
-            <input type="number" name="score" min="0" max="${r.admitted ? r.ceiling : 0}" step="0.5"
-                   value="${g.score ?? ''}" placeholder="0–${fmt(r.ceiling)}" ${r.admitted ? '' : 'disabled'}>
-          </form></td>
-      <td><input type="text" name="comment" maxlength="1000" placeholder="почему такая оценка"
-                 value="${esc(g.comment || '')}" ${r.admitted ? '' : 'disabled'}></td>`;
-    const save = AUTO ? '' : `
-      <td class="gcell"><button class="btn save" type="submit" ${r.admitted ? '' : 'disabled'}>Сохранить</button>
-          <div class="note ${g.assistant ? 'old' : ''}"${by}>${when}</div></td>`;
-    return `<tr class="${g.score !== undefined ? 'graded' : ''} ${r.admitted ? '' : 'off'}" data-nick="${esc(r.nick)}">
+    return `<tr class="${g.score !== undefined ? 'graded' : ''} ${r.admitted ? 'pick' : 'off'} ${r.nick === state.u ? 'sel' : ''}" data-nick="${esc(r.nick)}">
       <td class="stu"><b>${esc(who(r))}</b><span>${esc(r.nick)}</span></td>
       <td class="num">${fmt(r.admission)}</td>
       <td class="num">${fmt(r.best)}</td>
-      <td class="num small">${AUTO ? r.runs : fmt(r.auto_only)}</td>
-      <td${reason}><span class="badge ${cls}">${label}</span></td>${form}
-      <td class="final">${fmt(r.final)}</td>${save}
+      ${AUTO ? `<td class="num small">${r.runs}</td>` : ''}
+      <td><span class="badge ${cls}">${label}</span></td>${AUTO ? '' : `
+      <td class="num">${g.score === undefined ? '—' : fmt(g.score)}</td>
+      <td class="cmt" title="${esc(g.comment || '')}">${esc(g.comment || '')}</td>`}
+      <td class="final" title="${AUTO || g.score !== undefined ? '' : 'Без защиты: ' + fmt(r.auto_only)}">${fmt(r.final)}</td>
     </tr>`;
 }
 
-// The score input, the comment input and the button live in three cells of
-// one row but belong to one form: the `form` attribute attaches them by id.
-function wire() {
-    document.querySelectorAll('tr[data-nick]').forEach(tr => {
-        const f = tr.querySelector('form');
-        if (!f) return;
-        f.id = 'f-' + f.dataset.nick;
-        tr.querySelectorAll('input[name=comment], button.save').forEach(el => el.setAttribute('form', f.id));
-        const mark = () => { f.classList.add('dirty'); tr.classList.add('dirty-row'); };
-        f.addEventListener('input', mark);
-        f.addEventListener('submit', async e => {
-            e.preventDefault();
-            const fd = new FormData(f);
-            const note = tr.querySelector('.note');
-            note.className = 'note'; note.textContent = 'Сохраняю…';
-            const res = await fetch('/api/grade', {method: 'POST', headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({hw: HW, nick: f.dataset.nick, score: fd.get('score'), comment: fd.get('comment'), rev: +f.dataset.rev})});
-            const data = await res.json();
-            if (!res.ok) { note.className = 'note err'; note.textContent = data.error; return; }
-            const i = state.rows.findIndex(r => r.nick === f.dataset.nick);
-            state.rows[i] = {...state.rows[i], ...data.row};
-            render();
-        });
-    });
+function panelHtml() {
+    const r = byNick(state.u);
+    if (AUTO) return '';
+    if (!r) return `<div class="card"><div class="empty">Выберите студента в таблице</div></div>`;
+    const g = r.grade || {};
+    if (!r.admitted) return `<div class="card">
+        <h2>${esc(who(r))}</h2><div class="nick">${esc(r.nick)}</div>
+        <div class="empty">${r.runs ? 'Не допущен: нет успешного прогона до дедлайна' : 'Нет прогонов'}</div></div>`;
+    const prev = g.assistant ? `<div class="prev">Было: <b>${fmt(g.score)}</b> · ${esc(g.assistant)}, ${new Date(g.updated_at * 1000).toLocaleString('ru-RU')}<br>${esc(g.comment || '')}</div>` : '';
+    const commentLabel = r.ceiling < 10 ? 'Комментарий (обязателен: потолок ниже 10)' : 'Комментарий — обязателен, если оценка ниже 10';
+    return `<div class="card">
+        <h2>${esc(who(r))}</h2><div class="nick">${esc(r.nick)} · прогонов: ${r.runs}</div>
+        <div class="facts">
+          <div class="fact"><div class="l">Автогрейдер на дедлайне</div><div class="v">${fmt(r.admission)}</div></div>
+          <div class="fact"><div class="l">Лучший прогон</div><div class="v">${fmt(r.best)}</div></div>
+        </div>
+        <form id="gform" data-nick="${esc(r.nick)}" data-rev="${g.rev || 0}">
+          <label for="score">Оценка защиты, 0–${fmt(r.ceiling)} (шаг 0.5)</label>
+          <input id="score" type="number" name="score" min="0" max="${r.ceiling}" step="0.5" value="${g.score ?? ''}" placeholder="0–${fmt(r.ceiling)}" required>
+          <label for="comment">${commentLabel}</label>
+          <textarea id="comment" name="comment" maxlength="4000" placeholder="Почему такая оценка: что спросили, что ответил, где ошибся">${esc(g.comment || '')}</textarea>
+          <div class="actions">
+            <button class="btn primary" type="submit">Сохранить</button>
+            <button class="btn" type="button" id="next2">Сохранить и следующий →</button>
+            <span class="note" id="note"></span>
+          </div>
+        </form>${prev}
+    </div>`;
+}
+
+function openNext() {
+    const pool = state.rows.filter(r => r.admitted && !r.grade && r.nick !== state.u);
+    state.u = pool.length ? pool[Math.floor(Math.random() * pool.length)].nick : '';
+    setUrl(state.u);
+    render();
+    if (state.u) $('#score').focus();
+}
+
+async function save(form, thenNext) {
+    const fd = new FormData(form);
+    const note = $('#note');
+    note.className = 'note'; note.textContent = 'Сохраняю…';
+    const res = await fetch('/api/grade', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({hw: HW, nick: form.dataset.nick, score: fd.get('score'), comment: fd.get('comment'), rev: +form.dataset.rev})});
+    const data = await res.json();
+    if (!res.ok) { note.className = 'note err'; note.textContent = data.error; return; }
+    const i = state.rows.findIndex(r => r.nick === form.dataset.nick);
+    state.rows[i] = {...state.rows[i], ...data.row};
+    if (thenNext) { openNext(); return; }
+    render();
+    const n2 = $('#note'); n2.className = 'note ok'; n2.textContent = 'Сохранено';
 }
 
 function render() {
     const rows = state.rows.filter(visible);
     $('#tbody').innerHTML = rows.map(rowHtml).join('') ||
-        `<tr><td colspan="${AUTO ? 6 : 9}" class="num small" style="text-align:center;padding:2rem">Никого не найдено</td></tr>`;
-    wire();
+        `<tr><td colspan="${AUTO ? 5 : 7}" class="num small" style="text-align:center;padding:2rem">Никого не найдено</td></tr>`;
+    document.querySelectorAll('tr.pick').forEach(tr => tr.addEventListener('click', () => {
+        state.u = tr.dataset.nick; setUrl(state.u); render(); $('#score').focus();
+    }));
+    $('#panel').innerHTML = panelHtml();
+    const form = $('#gform');
+    if (form) {
+        form.addEventListener('submit', e => { e.preventDefault(); save(form, false); });
+        form.addEventListener('input', () => { $('#note').textContent = ''; });
+        $('#next2').addEventListener('click', () => save(form, true));
+    }
     const admitted = state.rows.filter(r => r.admitted);
     const graded = state.rows.filter(r => r.grade);
     $('#t-all').textContent = state.rows.length;
@@ -178,15 +224,15 @@ function render() {
 async function load() {
     const data = await (await fetch('/api/hw/' + HW)).json();
     state.rows = data.rows;
+    if (state.u && !byNick(state.u)) state.u = '';
     render();
+    if (state.u) $('#score')?.focus();
 }
 $('#filter').value = state.filter;
-$('#filter').addEventListener('change', e => { state.filter = e.target.value; render(); });
+$('#filter').addEventListener('change', e => { state.filter = e.target.value; setUrl(state.u); render(); });
 $('#q').addEventListener('input', e => { state.q = e.target.value; render(); });
-if ($('#next')) $('#next').addEventListener('click', () => {
-    const pool = state.rows.filter(r => r.admitted && !r.grade);
-    $('#next-out').textContent = pool.length ? 'Следующий: ' + who(pool[Math.floor(Math.random() * pool.length)]) : 'Все допущенные оценены';
-});
+if ($('#next')) $('#next').addEventListener('click', openNext);
+window.addEventListener('popstate', () => { state.u = new URLSearchParams(location.search).get('u') || ''; render(); });
 load();
 """
 
@@ -211,7 +257,8 @@ DEFENCE_FILTER = '''<option value="todo">Допущенные без оценк�
                 <option value="all">Все</option>
                 <option value="graded">Только оценённые</option>'''
 DEFENCE_HELP = ('Итог за домашку — оценка защиты; без защиты домашка ничего не стоит. Оценка защиты не выше {cap}; '
-                'если она ниже 10, нужен комментарий. К защите допускаются студенты с успешным прогоном до дедлайна.')
+                'если она ниже 10, нужен комментарий. К защите допускаются студенты с успешным прогоном до дедлайна. '
+                'Студент выбирается в таблице, оценка ставится в карточке справа.')
 AUTO_HELP = 'Эта домашка оценивается только автогрейдером, защиты нет: итог — лучший прогон.'
 CAPS = {'deadline': 'автогрейдера на дедлайне', 'best': 'лучшего прогона автогрейдера', 'max': '10'}
 
@@ -230,19 +277,22 @@ TOOLBAR = '''        <div class="toolbar">
             {next}
         </div>
 '''
-NEXT = '<button class="btn" id="next" type="button">Кто защищает следующим?</button>\n            <span class="next" id="next-out"></span>'
-TABLE = '''        <div class="card">
+NEXT = '<button class="btn" id="next" type="button">Кто защищает следующим?</button>'
+TABLE = '''        <div class="layout">
+        <div class="card">
         <table>
             <thead><tr>
                 <th>Студент</th>
-                <th title="Лучший прогон автогрейдера до дедлайна">Автогрейдер на дедлайне</th>
+                <th title="Лучший прогон автогрейдера до дедлайна">На дедлайне</th>
                 <th title="Лучший прогон автогрейдера за всё время">Лучший прогон</th>
-                <th title="{no_defence_title}">{no_defence}</th>
+                {no_defence}
                 <th>Статус</th>{defence_head}
-                <th title="{final_title}">Итог</th>{defence_col}
+                <th title="{final_title}">Итог</th>
             </tr></thead>
             <tbody id="tbody"><tr><td colspan="{cols}" class="num small">Загружаю…</td></tr></tbody>
         </table>
+        </div>
+        <aside class="panel" id="panel"></aside>
         </div>
 
         <p class="help">{help}</p>
@@ -270,10 +320,9 @@ def page(name, assistant, homeworks):
         <nav class="tabs">{tabs}</nav>
 ''' + TILES.format(admitted='С результатом' if auto else 'Допущены к защите') + TOOLBAR.format(
         filter=AUTO_FILTER if auto else DEFENCE_FILTER, next='' if auto else NEXT) + TABLE.format(
-        defence_head='' if auto else DEFENCE_HEAD, defence_col='' if auto else '<th></th>',
-        cols=6 if auto else 9,
-        no_defence='Прогонов' if auto else 'Без защиты',
-        no_defence_title='Сколько прогонов сделано' if auto else 'Что получает студент без защиты',
+        defence_head='' if auto else DEFENCE_HEAD,
+        cols=5 if auto else 7,
+        no_defence='<th title="Сколько прогонов сделано">Прогонов</th>' if auto else '',
         final_title='Лучший прогон автогрейдера' if auto else 'Оценка защиты',
         help=AUTO_HELP if auto else DEFENCE_HELP.format(cap=CAPS.get(hw.get('cap', 'deadline'), '')),
     )
