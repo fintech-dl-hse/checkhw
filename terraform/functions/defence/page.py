@@ -63,6 +63,7 @@ tr.off { color: var(--text-dim); background: #fafbfc; }
 .badge.ok { background: var(--ok-bg); color: var(--ok); }
 .badge.warn { background: var(--warn-bg); color: var(--warn); }
 .badge.off { background: var(--surface2); color: var(--text-dim); }
+.badge.ready { background: var(--accent-glow); color: var(--accent); }
 tr.pick { cursor: pointer; }
 tr.pick:hover td { background: var(--accent-glow); }
 tr.sel td { background: var(--accent-glow); }
@@ -124,7 +125,7 @@ function statusOf(r) {
     if (!r.admitted) return r.runs ? ['warn', 'не допущен'] : ['off', 'нет прогонов'];
     if (r.grade) return ['ok', 'оценён'];
     if (OPEN) return ['off', 'ещё сдаётся'];
-    return ['ok', 'готов к защите'];
+    return ['ready', 'готов к защите'];
 }
 
 async function save(form, hw, nick) {
