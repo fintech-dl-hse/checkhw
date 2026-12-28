@@ -16,7 +16,7 @@ import os
 
 from autograder import load_homeworks, load_runs
 from page import error_page, page
-from store import Conflict, ValidationError, final_grade, load_assistants, make_store, validate_grade
+from store import Conflict, ValidationError, final_grade, load_assistants, make_store, score_ceiling, validate_grade
 
 COOKIE = 'defence_token'
 
@@ -94,8 +94,10 @@ def _table_rows(state, name):
             'admission': a['admission'],
             'best': a['best'],
             'runs': a['runs'],
-            'auto_only': final_grade(a['best'], None),
-            'final': final_grade(a['best'], grade['score'] if grade else None),
+            'admitted': a['admission'] is not None,
+            'ceiling': score_ceiling(hw, a['admission'], a['best']),
+            'auto_only': final_grade(hw, a['best'], None, a['admission'] is not None),
+            'final': final_grade(hw, a['best'], grade['score'] if grade else None, a['admission'] is not None),
             'grade': grade,
         })
     return rows
@@ -163,8 +165,12 @@ def handler(event, context=None):
         hw = state['homeworks'].get(name)
         row_auto = state['runs'].table(name, hw['deadline'], hw['max_points']).get(nick) if hw else None
         admission = row_auto['admission'] if row_auto else None
+        if hw.get('grading') == 'autograder':
+            return _json(403, {'error': 'эта домашка оценивается только автогрейдером'})
+        best = row_auto['best'] if row_auto else None
         try:
-            score, comment = validate_grade(_parse_score(payload.get('score')), payload.get('comment'), admission)
+            score, comment = validate_grade(_parse_score(payload.get('score')), payload.get('comment'),
+                                            score_ceiling(hw, admission, best), admission is not None)
         except (ValidationError, BadScore) as e:
             return _json(422, {'error': str(e) if isinstance(e, ValidationError) else 'оценка должна быть числом'})
         try:

@@ -14,8 +14,13 @@ from datetime import datetime, timezone
 def load_homeworks():
     """Short homework name -> {id, deadline (datetime, UTC), max_points}.
 
-    From the `HOMEWORKS` env var:
+    From the `HOMEWORKS` env var, one entry per homework:
     [{"id": "hw-mlp", "deadline": "2027-01-25T23:59:59", "max_points": 100}]
+
+    Grading knobs (all optional):
+      grading     "defence" (default) or "autograder" — no defence, best run counts
+      undefended  fraction of the best run without a defence, 0 by default
+      cap         what limits the defence score: "deadline" (default), "best", "max"
     """
     raw = os.getenv('HOMEWORKS', '').strip()
     if not raw:
@@ -26,7 +31,12 @@ def load_homeworks():
         deadline = datetime.fromisoformat(item['deadline'])
         if deadline.tzinfo is None:
             deadline = deadline.replace(tzinfo=timezone.utc)
-        out[name] = {'id': item['id'], 'deadline': deadline, 'max_points': float(item.get('max_points', 100))}
+        out[name] = {'id': item['id'], 'deadline': deadline, 'max_points': float(item.get('max_points', 100)),
+                     'grading': item.get('grading', 'defence')}
+        if 'undefended' in item:
+            out[name]['undefended'] = float(item['undefended'])
+        if 'cap' in item:
+            out[name]['cap'] = item['cap']
     return out
 
 

@@ -31,14 +31,28 @@ def _round_step(value):
     return round(value / SCORE_STEP) * SCORE_STEP
 
 
-def validate_grade(score, comment, admission_score):
-    """Check a defence score against the course rules.
+def score_ceiling(hw, admission, best):
+    """The top defence score for a homework, per its config `cap`.
 
-    `admission_score` is the autograder result at the deadline on the 0-10
-    scale; it is the ceiling for the defence score. `None` means the student
-    is not admitted to the defence at all.
+    deadline — best autograder run at the deadline (default)
+    best      — best autograder run ever, late ones included
+    max       — SCORE_MAX, the autograder does not limit the defence
     """
-    if admission_score is None:
+    cap = hw.get('cap', 'deadline')
+    if cap == 'max':
+        return SCORE_MAX
+    if cap == 'best':
+        return best if best is not None else 0.0
+    return admission
+
+
+def validate_grade(score, comment, ceiling, admitted):
+    """Check a defence score against the homework's rules.
+
+    `ceiling` is the top score the defence may get (see score_ceiling);
+    `admitted` says whether the student may defend at all.
+    """
+    if not admitted:
         raise ValidationError('студент не допущен к защите')
     if score is None:
         raise ValidationError('укажите оценку')
@@ -51,20 +65,29 @@ def validate_grade(score, comment, admission_score):
     if abs(score - _round_step(score)) > 1e-9:
         raise ValidationError(f'оценка кратна {SCORE_STEP:g}')
     score = _round_step(score)
-    if score > admission_score + 1e-9:
-        raise ValidationError(
-            f'оценка не выше результата автогрейдера на дедлайне ({admission_score:g})')
+    if ceiling is not None and score > ceiling + 1e-9:
+        raise ValidationError(f'оценка не выше {ceiling:g}')
     comment = (comment or '').strip()
     if score < SCORE_MAX and not comment:
         raise ValidationError('оценка ниже 10 — нужен комментарий')
     return score, comment
 
 
-def final_grade(best_auto_score, defence_score):
-    """Homework score: the better of half the best autograder run and the defence."""
-    half = None if best_auto_score is None else best_auto_score / 2
-    candidates = [x for x in (half, defence_score) if x is not None]
-    return max(candidates) if candidates else None
+def final_grade(hw, best, defence_score, admitted):
+    """Homework score under the homework's `grading` mode.
+
+    autograder — no defence: the best autograder run counts as is.
+    defence    — the defence score if defended, otherwise `undefended`
+                 fraction of the best run (0 by default: nothing without
+                 a defence). A failed defence lowers the grade.
+    """
+    if hw.get('grading') == 'autograder':
+        return best
+    if defence_score is not None:
+        return defence_score
+    if best is None:
+        return None
+    return best * float(hw.get('undefended', 0))
 
 
 def new_record(score, comment, assistant):

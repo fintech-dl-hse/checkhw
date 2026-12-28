@@ -46,7 +46,8 @@ def homeworks():
         if item['id'] not in shifts:
             continue
         deadline = (now + shifts[item['id']]).replace(hour=23, minute=59, second=59, microsecond=0)
-        out.append({'id': item['id'], 'deadline': deadline.isoformat(), 'max_points': item['max_points']})
+        extra = {'grading': 'autograder'} if item['id'] == 'hw-weight-init' else {}   # one homework without a defence, for demo
+        out.append({'id': item['id'], 'deadline': deadline.isoformat(), 'max_points': item['max_points'], **extra})
     return out
 
 

@@ -15,7 +15,7 @@ sys.path.insert(0, str(FUNC))
 
 import autograder  # noqa: E402
 import index  # noqa: E402
-from store import Conflict, MemoryStore, ValidationError, final_grade, validate_grade  # noqa: E402
+from store import Conflict, MemoryStore, ValidationError, final_grade, score_ceiling, validate_grade  # noqa: E402
 
 NOW = datetime(2027, 1, 25, tzinfo=timezone.utc)
 DEADLINE = NOW
@@ -26,28 +26,45 @@ def at(hours):
 
 
 class Rules(unittest.TestCase):
-    def test_final_is_best_of_half_and_defence(self):
-        self.assertEqual(final_grade(8, None), 4)
-        self.assertEqual(final_grade(8, 6), 6)
-        self.assertEqual(final_grade(8, 2), 4)   # failed defence keeps the half
-        self.assertEqual(final_grade(None, None), None)
+    D = {'grading': 'defence'}
+    A = {'grading': 'autograder'}
 
-    def test_score_above_admission_is_refused(self):
-        with self.assertRaisesRegex(ValidationError, 'не выше'):
-            validate_grade(9, '', 8)
+    def test_defence_mode(self):
+        self.assertEqual(final_grade(self.D, 8, None, True), 0)     # no defence, nothing
+        self.assertEqual(final_grade(self.D, 8, 6, True), 6)        # defence decides both ways
+        self.assertEqual(final_grade(self.D, 8, 2, True), 2)
+        self.assertEqual(final_grade(self.D, 8, None, False), 0)    # not admitted, late run only
+        self.assertIsNone(final_grade(self.D, None, None, False))
+
+    def test_autograder_mode_and_knobs(self):
+        self.assertEqual(final_grade(self.A, 7, None, True), 7)
+        self.assertEqual(final_grade(self.A, 7, 9, True), 7)        # a stored defence is ignored
+        half = {'grading': 'defence', 'undefended': 0.5}
+        self.assertEqual(final_grade(half, 8, None, True), 4)
+        self.assertEqual(final_grade({'grading': 'defence', 'cap': 'best'}, 10, 9, True), 9)
+
+    def test_ceiling(self):
+        self.assertEqual(score_ceiling(self.D, 8, 10), 8)
+        self.assertEqual(score_ceiling({'cap': 'best'}, 8, 10), 10)
+        self.assertEqual(score_ceiling({'cap': 'max'}, 8, 10), 10.0)
+        self.assertEqual(score_ceiling({}, None, None), None)
+
+    def test_score_above_ceiling_is_refused(self):
+        with self.assertRaisesRegex(ValidationError, 'не выше 8'):
+            validate_grade(9, '', 8, True)
 
     def test_score_below_ten_needs_comment(self):
         with self.assertRaisesRegex(ValidationError, 'комментарий'):
-            validate_grade(7, '   ', 8)
-        self.assertEqual(validate_grade(7, ' не ответил на вопрос про градиенты ', 8), (7.0, 'не ответил на вопрос про градиенты'))
-        self.assertEqual(validate_grade(10, '', 10), (10.0, ''))
+            validate_grade(7, '   ', 8, True)
+        self.assertEqual(validate_grade(7, ' не ответил на вопрос про градиенты ', 8, True), (7.0, 'не ответил на вопрос про градиенты'))
+        self.assertEqual(validate_grade(10, '', 10, True), (10.0, ''))
 
     def test_not_admitted_and_odd_steps(self):
         with self.assertRaisesRegex(ValidationError, 'не допущен'):
-            validate_grade(5, '', None)
+            validate_grade(5, '', None, False)
         for bad in (-1, 11, 7.3, None, 'abc'):
             with self.assertRaises(ValidationError):
-                validate_grade(bad, 'x', 10)
+                validate_grade(bad, 'x', 10, True)
 
     def test_store_refuses_stale_revision(self):
         store = MemoryStore()
@@ -83,7 +100,7 @@ class HttpFlow(unittest.TestCase):
         os.environ['ROSTER'] = json.dumps({'good': 'Хороший Студент', 'missing': 'Пропавший Студент'})
         os.environ['HOMEWORKS'] = json.dumps([
             {'id': 'hw-mlp', 'deadline': DEADLINE.isoformat(), 'max_points': 100},
-            {'id': 'hw-weight-init', 'deadline': at(24 * 14), 'max_points': 100},
+            {'id': 'hw-weight-init', 'deadline': at(24 * 14), 'max_points': 100, 'grading': 'autograder'},
             {'id': 'hw-optimization', 'deadline': at(24 * 21), 'max_points': 100},
         ])
         index._state = None
@@ -124,23 +141,24 @@ class HttpFlow(unittest.TestCase):
         self.assertIn('Вадим', page['body'])
         rows = {r['nick']: r for r in json.loads(self.get('/api/hw/mlp', 'tok-v')['body'])['rows']}
         self.assertEqual(rows['good']['admission'], 8.0)
-        self.assertEqual((rows['good']['best'], rows['good']['final']), (10.0, 5.0))
+        self.assertEqual((rows['good']['best'], rows['good']['final'], rows['good']['ceiling']), (10.0, 0, 8.0))
         self.assertIsNone(rows['late']['admission'])
-        self.assertEqual(rows['late']['final'], 5.0)
-        self.assertEqual(rows['perfect']['final'], 5.0)
+        self.assertEqual(rows['late']['final'], 0)                   # late run, no defence
+        self.assertEqual(rows['perfect']['final'], 0)
         self.assertEqual(rows['good']['fio'], 'Хороший Студент')
         self.assertEqual((rows['missing']['runs'], rows['missing']['final']), (0, None))   # on the roster, never ran
 
     def test_save_grade_and_rules(self):
         res = self.post('/api/grade', {'hw': 'mlp', 'nick': 'good', 'score': 9, 'comment': ''}, 'tok-v')
-        self.assertEqual(res['statusCode'], 422)   # above the admission score
+        self.assertEqual(res['statusCode'], 422)   # above the autograder score at the deadline
+        self.assertEqual(self.post('/api/grade', {'hw': 'weight-init', 'nick': 'good', 'score': 9, 'comment': ''}, 'tok-v')['statusCode'], 403)
         res = self.post('/api/grade', {'hw': 'mlp', 'nick': 'good', 'score': 7, 'comment': '  '}, 'tok-v')
         self.assertEqual(res['statusCode'], 422)   # below 10 without a comment
         res = self.post('/api/grade', {'hw': 'mlp', 'nick': 'late', 'score': 7, 'comment': 'x'}, 'tok-v')
         self.assertEqual(res['statusCode'], 422)   # not admitted
         res = self.post('/api/grade', {'hw': 'mlp', 'nick': 'good', 'score': 7, 'comment': 'путался в backward', 'rev': 0}, 'tok-v')
         self.assertEqual(res['statusCode'], 200)
-        self.assertEqual(json.loads(res['body'])['row']['final'], 7.0)   # best of 10/2 and 7
+        self.assertEqual(json.loads(res['body'])['row']['final'], 7.0)   # the defence is the grade
         self.assertEqual(self.state['store'].grades('mlp')['good']['assistant'], 'Вадим')
         res = self.post('/api/grade', {'hw': 'mlp', 'nick': 'good', 'score': 8, 'comment': 'лучше', 'rev': 0}, 'tok-v')
         self.assertEqual(res['statusCode'], 409)   # stale revision
