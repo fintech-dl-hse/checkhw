@@ -22,6 +22,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FUNC = ROOT / 'terraform' / 'functions' / 'defence'
 sys.path.insert(0, str(FUNC))
+# notify.py rides in every zip; locally it is a sibling directory, whose index.py must not shadow ours
+sys.path.insert(0, str(FUNC.parent / 'telegram_notify'))
+import notify  # noqa: E402,F401
+sys.path.pop(0)
 
 ASSISTANTS = {
     'vadim-demo': {'name': 'Вадим', 'homeworks': ['mlp', 'weight-init']},

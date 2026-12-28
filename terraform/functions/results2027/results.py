@@ -3,7 +3,7 @@
 GET  /?token=...   with RESULTS_TOKEN set: remembers the token in a cookie, redirects to /
 GET  /             one row per student: final score per homework and the total;
                     a homework still before its deadline shows nothing and is not summed
-GET  /?d=1         detailed: per homework the autograder, the defence score and the final
+GET  /?d=1         detailed: per homework the autograder and the defence score
 GET  /api          the same rows as JSON
 
 The final score of a homework is store.final_grade — the rule the defence
@@ -151,7 +151,7 @@ def render(rows, regular, bonus, homeworks, detailed):
                 title += ' — ещё сдаётся'
             sub = '<small>' + _esc(title.split(' — ')[0]) + '</small>'
             if detailed:
-                parts = 2 if auto else 3
+                parts = 1 if auto else 2
                 out += f'<th class="hw" colspan="{parts}" title="{_esc(title)}">{label}{sub}</th>'
             else:
                 out += f'<th class="hw" title="{_esc(title)}">{label}{sub}</th>'
@@ -160,8 +160,9 @@ def render(rows, regular, bonus, homeworks, detailed):
     def subhead(names):
         if not detailed:
             return ''
-        cells = ''.join('<th>АГ</th><th>Итог</th>' if homeworks[n].get('grading') == 'autograder'
-                        else '<th>АГ</th><th>Защита</th><th>Итог</th>' for n in names)
+        # No «Итог» here: it is the defence score (0 without a defence), the summary view has it.
+        cells = ''.join('<th>АГ</th>' if homeworks[n].get('grading') == 'autograder'
+                        else '<th>АГ</th><th>Защита</th>' for n in names)
         return f'<tr class="b">{cells}</tr>'
 
     def body(names, with_total):
@@ -174,9 +175,9 @@ def render(rows, regular, bonus, homeworks, detailed):
             for n in names:
                 c = r['hw'].get(n)
                 if homeworks[n].get('grading') == 'autograder':
-                    out += (_cell(c, 'best') + _cell(c, 'final')) if detailed else _cell(c, 'final')
+                    out += _cell(c, 'best') if detailed else _cell(c, 'final')
                 elif detailed:
-                    out += _cell(c, 'admission') + _cell(c, 'defence') + _cell(c, 'final')
+                    out += _cell(c, 'admission') + _cell(c, 'defence')
                 else:
                     out += _cell(c, 'final')
             if with_total:
@@ -199,7 +200,7 @@ def render(rows, regular, bonus, homeworks, detailed):
 <header><div><h1>Результаты</h1><p class="sub">Глубинное обучение · Финтех ВШЭ · 2027 · обновлено {datetime.now(timezone.utc).strftime("%d.%m.%Y %H:%M")} UTC</p></div>
 <nav>{links}</nav></header>
 {table(regular, True)}
-<p class="help">Итог за домашку — оценка защиты (не выше автогрейдера на дедлайне); без защиты — 0. ⚙ — домашка оценивается только автогрейдером: итог — лучший прогон. АГ — автогрейдер на дедлайне. Домашка до дедлайна показывает «—» и в сумму не входит.</p>'''
+<p class="help">Итог за домашку — оценка защиты (не выше автогрейдера на дедлайне); без защиты — 0. ⚙ — домашка оценивается только автогрейдером: итог — лучший прогон. АГ — автогрейдер на дедлайне. Без защиты домашка даёт 0. Домашка до дедлайна показывает «—» и в сумму не входит.</p>'''
     if bonus:
         page += f'''<h2 class="bonus-h">Бонусные домашки <span>в сумму не входят</span></h2>
 {table(bonus, False)}'''
