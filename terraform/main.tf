@@ -212,3 +212,71 @@ resource "yandex_function" "check-letters-tf" {
         zip_filename = "functions/letters.zip"
     }
 }
+
+
+# Поток 2027: оценки идут из GitLab-класса (gitlab_classroom), страница защит — assistants only.
+# Функции включаются, только когда указаны id секретов Vault (переменные terraform):
+# иначе `apply` падает на несуществующем секрете и тянет за собой остальное.
+
+variable "gitlab_token_secret" {
+    type    = string
+    default = ""   # id секрета Vault с ключом GITLAB_TOKEN (токен Owner dl-ftiad, read-only достаточно)
+}
+
+variable "defence_secrets" {
+    type    = string
+    default = ""   # id секрета Vault с ключами ASSISTANT_TOKENS и ROSTER
+}
+
+resource "yandex_function" "gitlab-grade-hook-tf" {
+    count              = var.gitlab_token_secret == "" ? 0 : 1
+    name               = "gitlab-grade-hook-tf"
+    description        = "Save GitLab autograder job results to YDB (gitlab_grade_events)"
+    runtime            = "python314"
+    entrypoint         = "index.handler"
+    memory             = "128"
+    execution_timeout  = "120"
+    service_account_id = "ajeg6pgmfcbnqvosbefc"
+    environment = {
+        YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
+        YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
+        GITLAB_URL   = "https://git.cs.hse.ru"
+    }
+    secrets {
+        id                   = var.gitlab_token_secret
+        key                  = "GITLAB_TOKEN"
+        environment_variable = "GITLAB_TOKEN"
+    }
+    content {
+        zip_filename = "functions/gitlab_grade_hook.zip"
+    }
+}
+
+resource "yandex_function" "defence-tf" {
+    count              = var.defence_secrets == "" ? 0 : 1
+    name               = "defence-tf"
+    description        = "Defence grades page for assistants (token links, YDB)"
+    runtime            = "python314"
+    entrypoint         = "index.handler"
+    memory             = "128"
+    execution_timeout  = "60"
+    service_account_id = "ajeg6pgmfcbnqvosbefc"
+    environment = {
+        YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
+        YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
+        HOMEWORKS    = "[]"   # заполняется при релизе домашек: [{"id": "hw-mlp", "deadline": "...", "max_points": 100}]
+    }
+    secrets {
+        id                   = var.defence_secrets
+        key                  = "ASSISTANT_TOKENS"
+        environment_variable = "ASSISTANT_TOKENS"
+    }
+    secrets {
+        id                   = var.defence_secrets
+        key                  = "ROSTER"
+        environment_variable = "ROSTER"
+    }
+    content {
+        zip_filename = "functions/defence.zip"
+    }
+}

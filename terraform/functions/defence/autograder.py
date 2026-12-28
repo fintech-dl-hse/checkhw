@@ -56,7 +56,7 @@ def summarise(runs, deadline, max_points):
     """Collapse a student's runs for one homework into admission and best."""
     on_time, ever = [], []
     for run in runs:
-        score = to_ten_scale(run.get('score'), max_points)
+        score = to_ten_scale(run.get('score'), run.get('max', max_points))
         if score is None:
             continue
         ever.append(score)
@@ -85,13 +85,42 @@ class MemoryRuns:
         return out
 
 
+class YdbRuns:
+    """Runs from `gitlab_grade_events`, the table the grade hook fills."""
+
+    def __init__(self, pool):
+        self.pool = pool
+
+    def table(self, hw, deadline, max_points):
+        result = self.pool.execute_with_retries('''
+            DECLARE $hw as UTF8;
+            SELECT nick, score, max_score, completed_at, job_status
+            FROM gitlab_grade_events WHERE hw = $hw;
+        ''', {'$hw': hw})
+        runs = {}
+        for row in result[0].rows:
+            run = {'at': row.completed_at, 'status': row.job_status}
+            if row.score is not None:
+                run['score'], run['max'] = float(row.score), float(row.max_score)
+            else:
+                run['score'] = None   # a job without a GRADE line counts as a failed pipeline
+            runs.setdefault(row.nick, []).append(run)
+        return {nick: summarise(items, deadline, max_points) for nick, items in runs.items()}
+
+
 def load_runs():
     if os.getenv('DEFENCE_LOCAL') == '1':
         return _LOCAL_RUNS
-    # TODO: read the rows the grade hook writes (repo_name = hw-<name>-<nick>,
-    # check_run_summary = GRADE X/Y, completed_at_str) from YDB, then call
-    # summarise() per student. Needs cloud access to build and test.
-    raise NotImplementedError('reading autograder runs from YDB is not wired up yet')
+    import ydb
+    import ydb.iam
+
+    driver = ydb.Driver(
+        endpoint=os.getenv('YDB_ENDPOINT'),
+        database=os.getenv('YDB_DATABASE'),
+        credentials=ydb.iam.MetadataUrlCredentials(),
+    )
+    driver.wait(fail_fast=True, timeout=5)
+    return YdbRuns(ydb.QuerySessionPool(driver))
 
 
 # Filled by scripts/defence_local.py before the first request.

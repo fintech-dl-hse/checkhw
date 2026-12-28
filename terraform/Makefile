@@ -4,6 +4,8 @@ zip-functions:
 	(rm functions/grades.zip || true)  && zip -rj functions/grades.zip functions/grades
 	(rm functions/github_actions_hook.zip || true)  && zip -rj functions/github_actions_hook.zip functions/github_actions_hook
 	(rm functions/letters.zip || true)  && zip -rj functions/letters.zip functions/letters
+	(rm functions/gitlab_grade_hook.zip || true)  && zip -rj functions/gitlab_grade_hook.zip functions/gitlab_grade_hook
+	(rm functions/defence.zip || true)  && zip -rj functions/defence.zip functions/defence
 
 validate: zip-functions
 	terraform validate
