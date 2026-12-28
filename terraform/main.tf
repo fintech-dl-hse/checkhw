@@ -371,3 +371,29 @@ resource "yandex_function_trigger" "telegram-drain-timer" {
         cron_expression = "* * * * *"
     }
 }
+
+# /grades бота: оценки и накоп студента по chat_id (та же математика, что results2027).
+resource "yandex_function" "telegram-grades-tf" {
+    count              = var.telegram_secrets == "" ? 0 : 1
+    name               = "telegram-grades-tf"
+    description        = "Student's grades and total for the bound Telegram chat (called by the course bot)"
+    runtime            = "python314"
+    entrypoint         = "index.handler_grades"
+    memory             = "128"
+    execution_timeout  = "60"
+    service_account_id = "ajeg6pgmfcbnqvosbefc"
+    environment = {
+        YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
+        YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
+        ROSTER       = var.roster_json
+        HOMEWORKS    = "[]"   # same list as defence-tf
+    }
+    secrets {
+        id                   = var.telegram_secrets
+        key                  = "TELEGRAM_LINK_KEY"
+        environment_variable = "TELEGRAM_LINK_KEY"
+    }
+    content {
+        zip_filename = "functions/telegram_notify.zip"
+    }
+}

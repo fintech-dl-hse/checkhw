@@ -6,6 +6,8 @@ handler_bind   POST/GET {hash, chat_id} — бот зовёт её, когда �
 handler_drain  по таймеру: неотправленные строки `notifications` студентам с
                привязкой уходят в Telegram; ошибка Telegram — попытка +1 (потолок
                MAX_ATTEMPTS), без привязки строка ждёт студента
+handler_grades GET/POST {chat_id} — оценки и накоп студента, привязанного к этому
+               чату (то, что показывает results2027, одним JSON)
 
 Хеш в ссылке — сам по себе пропуск: кто его открыл своим аккаунтом, тому и
 приходят уведомления; отдельного секрета на входе не нужно.
@@ -65,6 +67,9 @@ class MemoryDb:
     def chat_id(self, nick):
         return self.links.get(nick)
 
+    def nick_of(self, chat_id):
+        return next((n for n, c in self.links.items() if c == chat_id), None)
+
     def mark(self, item, sent=False, error=None):
         with self._lock:
             for p in self.pending:
@@ -111,6 +116,14 @@ class YdbDb:
         ''', {'$nick': nick})
         rows = result[0].rows
         return rows[0].chat_id if rows else None
+
+    def nick_of(self, chat_id):
+        result = self.pool.execute_with_retries('''
+            DECLARE $chat_id as UTF8;
+            SELECT nick FROM telegram_links WHERE chat_id = $chat_id;
+        ''', {'$chat_id': chat_id})
+        rows = result[0].rows
+        return rows[0].nick if rows else None
 
 
 def telegram_send(token, chat_id, text):
@@ -197,3 +210,40 @@ def handler_drain(event=None, context=None):
     sent, failed, waiting = drain()
     return {'statusCode': 200, 'headers': {'Content-Type': 'application/json; charset=utf-8'},
             'body': json.dumps({'sent': sent, 'failed': failed, 'waiting': waiting})}
+
+
+def grades_for(state, chat_id, sources=None):
+    """Оценки студента, привязанного к чату: тот же расчёт, что на странице результатов.
+
+    `sources` — готовые {homeworks, store, runs} для тестов; иначе всё читается из YDB.
+    """
+    nick = state['db'].nick_of(chat_id)
+    if nick is None:
+        return 404, {'error': 'чат не привязан'}
+    from results import build
+
+    if sources is None:
+        from autograder import load_homeworks, load_runs
+        from store import make_store
+        sources = {'homeworks': load_homeworks(), 'store': make_store(), 'runs': load_runs()}
+    sub = {**sources, 'roster': state['roster']}
+    rows, regular, bonus = build(sub)
+    row = next((r for r in rows if r['nick'] == nick), None)
+    return 200, {'nick': nick, 'fio': state['roster'].get(nick, ''), 'total': row['total'] if row else 0,
+                 'regular': [{'name': n, **(row['hw'].get(n) or {'final': None, 'open': False})} for n in regular],
+                 'bonus': [{'name': n, **(row['hw'].get(n) or {'final': None, 'open': False})} for n in bonus]}
+
+
+def handler_grades(event, context=None):
+    try:
+        payload = json.loads(event.get('body') or '{}')
+    except ValueError:
+        payload = {}
+    payload.update({k: v for k, v in (event.get('queryStringParameters') or {}).items()})
+    chat_id = str(payload.get('chat_id') or '').strip()
+    if not chat_id:
+        status, body = 400, {'error': 'нужен chat_id'}
+    else:
+        status, body = grades_for(_init(), chat_id, STATE.get('sources'))
+    return {'statusCode': status, 'headers': {'Content-Type': 'application/json; charset=utf-8'},
+            'body': json.dumps(body, ensure_ascii=False)}
