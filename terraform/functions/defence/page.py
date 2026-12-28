@@ -75,6 +75,10 @@ tr.sel td:first-child { box-shadow: inset 4px 0 0 var(--accent); }
 .fact { background: var(--surface2); border-radius: 8px; padding: 0.5rem 0.7rem; }
 .fact .l { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-dim); }
 .fact .v { font-size: 1.15rem; font-weight: 700; }
+.score-row { display: flex; align-items: baseline; gap: 0.9rem; }
+.panel .hint { color: var(--text-dim); font-size: 0.9rem; }
+.mark { color: var(--warn); cursor: help; }
+.fact .fnote { font-size: 0.82rem; color: var(--warn); margin-top: 0.2rem; }
 .panel label { display: block; font-size: 0.82rem; color: var(--text-dim); margin: 0.7rem 0 0.25rem; }
 .panel input[type=number] { font: inherit; font-size: 1.8rem; font-weight: 700; width: 11rem; border: 1px solid var(--border);
        border-radius: 8px; padding: 0.45rem 0.7rem; }
@@ -91,8 +95,6 @@ tr.sel td:first-child { box-shadow: inset 4px 0 0 var(--accent); }
 .center { min-height: 70vh; display: flex; align-items: center; justify-content: center; }
 .alert { background: var(--bad-bg); border: 2px solid var(--bad); border-radius: var(--radius); color: var(--bad);
          padding: 1.2rem 1.6rem; font-weight: 600; max-width: 30rem; text-align: center; }
-a.row, a.row:visited, a.row:hover { color: inherit; text-decoration: none; display: table-row; }
-a.row:hover td { background: var(--accent-glow); }
 .back { font-size: 0.9rem; color: var(--accent); text-decoration: none; font-weight: 600; }
 .focus .top { margin-bottom: 0.6rem; }
 .timer { position: absolute; top: 1.3rem; right: 1.6rem; text-align: center; font-variant-numeric: tabular-nums; font-size: 1.9rem; font-weight: 700;
@@ -133,14 +135,22 @@ async function save(form, hw, nick) {
     return {ok: res.ok, error: data.error, row: data.row};
 }
 
+// One number for the autograder; a mark when the deadline result is lower than the best run.
+function autoCell(r) {
+    const best = fmt(r.best);
+    const differs = !AUTO && r.admission !== null && r.best !== null && r.admission !== r.best;
+    return differs ? `${best} <span class="mark" title="На дедлайне: ${fmt(r.admission)} — выше не поставить">⌛</span>` : best;
+}
+
 function commentLabel(r) {
     return r.ceiling < 10 ? 'Комментарий (обязателен: потолок ниже 10)' : 'Комментарий — обязателен, если оценка ниже 10';
 }
 function formHtml(r) {
     const g = r.grade || {};
     return `
-          <label for="score">Оценка защиты, 0–${fmt(r.ceiling)} (шаг 0.5)</label>
-          <input id="score" type="number" name="score" min="0" max="${r.ceiling}" step="0.5" value="${g.score ?? ''}" placeholder="0–${fmt(r.ceiling)}" required>
+          <label for="score">Оценка защиты</label>
+          <div class="score-row"><input id="score" type="number" name="score" min="0" max="${r.ceiling}" step="0.5" value="${g.score ?? ''}" placeholder="${fmt(r.ceiling)}" required>
+            <span class="hint">от 0 до ${fmt(r.ceiling)}, шаг 0.5</span></div>
           <label for="comment">${commentLabel(r)}</label>
           <textarea id="comment" name="comment" maxlength="4000" placeholder="Почему такая оценка: что спросили, что ответил, где ошибся">${esc(g.comment || '')}</textarea>`;
 }
@@ -171,21 +181,26 @@ function rowHtml(r) {
     const g = r.grade || {};
     const cells = `
       <td class="stu"><b>${esc(who(r))}</b><span>${esc(r.nick)}</span></td>
-      <td class="num">${fmt(r.admission)}</td>
-      <td class="num">${fmt(r.best)}</td>
+      <td class="num">${autoCell(r)}</td>
       ${AUTO ? `<td class="num small">${r.runs}</td>` : ''}
       <td><span class="badge ${cls}">${label}</span></td>${AUTO ? '' : `
       <td class="num">${g.score === undefined ? '—' : fmt(g.score)}</td>
       <td class="cmt" title="${esc(g.comment || '')}">${esc(g.comment || '')}</td>`}
       <td class="final" title="${AUTO || g.score !== undefined ? '' : 'Без защиты: ' + fmt(r.auto_only)}">${fmt(r.final)}</td>`;
+    // Rows are links in everything but name: a real <a> inside the table splits it in browsers.
     if (AUTO || !r.admitted) return `<tr class="${g.score !== undefined ? 'graded' : ''} off">${cells}</tr>`;
-    return `<a class="row ${g.score !== undefined ? 'graded' : ''}" href="${focusUrl(r.nick)}">${cells}</a>`;
+    return `<tr class="pick ${g.score !== undefined ? 'graded' : ''}" tabindex="0" data-href="${focusUrl(r.nick)}">${cells}</tr>`;
 }
 
 function render() {
     const rows = state.rows.filter(visible);
     $('#tbody').innerHTML = rows.map(rowHtml).join('') ||
-        `<tr><td colspan="${AUTO ? 5 : 7}" class="num small" style="text-align:center;padding:2rem">Никого не найдено</td></tr>`;
+        `<tr><td colspan="${AUTO ? 4 : 6}" class="num small" style="text-align:center;padding:2rem">Никого не найдено</td></tr>`;
+    document.querySelectorAll('tr.pick').forEach(tr => {
+        const go = () => { location.href = tr.dataset.href; };
+        tr.addEventListener('click', go);
+        tr.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+    });
     const admitted = state.rows.filter(r => r.admitted);
     const graded = state.rows.filter(r => r.grade);
     $('#t-all').textContent = state.rows.length;
@@ -219,7 +234,6 @@ load();
 FOCUS_SCRIPT = r"""
 const NICK = __NICK__;
 const MINUTES = __MINUTES__;
-const state_rows = [];
 
 // The timer counts from the `t` in the URL, so a reload does not reset it.
 const start = (+new URLSearchParams(location.search).get('t') || Math.floor(Date.now() / 1000)) * 1000;
@@ -240,17 +254,17 @@ setInterval(tick, 1000); tick();
 
 async function load() {
     const data = await (await fetch('/api/hw/' + HW)).json();
-    state_rows.push(...data.rows);
     const row = data.rows.find(r => r.nick === NICK);
     if (!row) { location.href = '/hw/' + HW; return; }
     const g = row.grade || {};
     $('#name').textContent = who(row);
     $('#nick').textContent = row.nick + ' · прогонов: ' + row.runs;
-    $('#adm').textContent = fmt(row.admission);
-    $('#best').textContent = fmt(row.best);
+    $('#auto').textContent = fmt(row.best);
+    if (row.admission !== null && row.best !== null && row.admission !== row.best)
+        $('#auto-note').textContent = `На дедлайне было ${fmt(row.admission)} — выше не поставить.`;
     if (!row.admitted) {
         $('#form').innerHTML = `<div class="empty">${row.runs ? 'Не допущен: нет успешного прогона до дедлайна' : 'Нет прогонов'}</div>`;
-        $('#save-next').disabled = true;
+        $('.actions').style.display = 'none';
         return;
     }
     $('#form').insertAdjacentHTML('beforeend', formHtml(row));
@@ -259,24 +273,16 @@ async function load() {
     $('#score').focus();
 }
 
-function nextUrl() {
-    const pool = state_rows.filter(r => r.admitted && !r.grade && r.nick !== NICK);
-    if (!pool.length) return '/hw/' + HW;
-    const n = pool[Math.floor(Math.random() * pool.length)].nick;
-    return `/hw/${HW}/${encodeURIComponent(n)}?t=${Math.floor(Date.now() / 1000)}`;
-}
-async function submit(andNext) {
+async function submit() {
     const form = $('#form');
     const note = $('#note');
     note.className = 'note'; note.textContent = 'Сохраняю…';
     const res = await save(form, HW, NICK);
     if (!res.ok) { note.className = 'note err'; note.textContent = res.error; return; }
-    if (andNext) { location.href = nextUrl(); return; }
     form.dataset.rev = res.row.grade.rev;
     form.querySelector('[type=submit]').disabled = true;
     note.className = 'note done'; note.textContent = 'Сохранено';
 }
-$('#save-next').addEventListener('click', () => submit(true));
 $('#form').addEventListener('submit', e => { e.preventDefault(); submit(false); });
 $('#form').addEventListener('input', () => { const n = $('#note'); n.className = 'note'; n.textContent = ''; $('#form').querySelector('[type=submit]').disabled = false; });
 
@@ -350,8 +356,7 @@ LIST = '''    <div class="container">
         <table>
             <thead><tr>
                 <th>Студент</th>
-                <th title="Лучший прогон автогрейдера до дедлайна">На дедлайне</th>
-                <th title="Лучший прогон автогрейдера за всё время">Лучший прогон</th>
+                <th title="Лучший прогон автогрейдера; ⌛ — на дедлайне было меньше, выше не поставить">Автогрейдер</th>
                 {no_defence}
                 <th>Статус</th>{defence_head}
                 <th title="{final_title}">Итог</th>
@@ -375,13 +380,11 @@ FOCUS = '''    <div class="focus">
             <h2 id="name">…</h2>
             <div class="nick" id="nick"></div>
             <div class="facts">
-              <div class="fact"><div class="l">Автогрейдер на дедлайне</div><div class="v" id="adm">—</div></div>
-              <div class="fact"><div class="l">Лучший прогон</div><div class="v" id="best">—</div></div>
+              <div class="fact"><div class="l">Автогрейдер</div><div class="v" id="auto">—</div><div class="fnote" id="auto-note"></div></div>
             </div>
             <form id="form" data-nick="{nick}" data-rev="0"></form>
             <div class="actions">
                 <button class="btn primary" type="submit" form="form">Сохранить</button>
-                <button class="btn" type="button" id="save-next">Сохранить и следующий →</button>
                 <span class="note" id="note"></span>
             </div>
             <div class="prev" id="prev"></div>
@@ -405,7 +408,7 @@ def page(name, assistant, homeworks, focus=None):
         admitted='С результатом' if auto else 'Допущены к защите',
         filter=AUTO_FILTER if auto else DEFENCE_FILTER,
         next='' if auto else '<button class="btn" id="next" type="button">Кто защищает следующим?</button>',
-        defence_head='' if auto else DEFENCE_HEAD, cols=5 if auto else 7,
+        defence_head='' if auto else DEFENCE_HEAD, cols=4 if auto else 6,
         no_defence='<th title="Сколько прогонов сделано">Прогонов</th>' if auto else '',
         final_title='Лучший прогон автогрейдера' if auto else 'Оценка защиты',
         help=AUTO_HELP if auto else DEFENCE_HELP.format(cap=CAPS.get(hw.get('cap', 'deadline'), '')),
