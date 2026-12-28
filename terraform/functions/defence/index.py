@@ -138,10 +138,12 @@ def handler(event, context=None):
             first = assistant['homeworks'][0] if assistant['homeworks'] else None
             return _redirect(f'/hw/{first}') if first else _response(403, error_page('Вам не назначены домашки'))
         if path.startswith('/hw/'):
-            name = path[4:]
+            name, _, nick = path[4:].partition('/')
             if name not in assistant['homeworks']:
                 return _response(403, error_page('Эта домашка вам не назначена'))
-            return _response(200, page(name, assistant, state['homeworks']))
+            if nick and state['homeworks'][name].get('grading') == 'autograder':
+                return _response(404, error_page('У этой домашки нет защиты'))
+            return _response(200, page(name, assistant, state['homeworks'], focus=nick or None))
         if path.startswith('/api/hw/'):
             name = path[8:]
             if name not in assistant['homeworks']:

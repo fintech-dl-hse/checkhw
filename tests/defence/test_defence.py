@@ -148,6 +148,14 @@ class HttpFlow(unittest.TestCase):
         self.assertEqual(rows['good']['fio'], 'Хороший Студент')
         self.assertEqual((rows['missing']['runs'], rows['missing']['final']), (0, None))   # on the roster, never ran
 
+    def test_focus_page_with_timer(self):
+        page = self.get('/hw/mlp/good', 'tok-v')
+        self.assertEqual(page['statusCode'], 200)
+        self.assertIn('id="timer"', page['body'])
+        self.assertIn('focusUrl', self.get('/hw/mlp', 'tok-v')['body'])             # rows link to the focus page
+        self.assertEqual(self.get('/hw/weight-init/good', 'tok-v')['statusCode'], 404)   # no defence there
+        self.assertEqual(self.get('/hw/mlp/nobody', 'tok-v')['statusCode'], 200)         # the page redirects by itself
+
     def test_save_grade_and_rules(self):
         res = self.post('/api/grade', {'hw': 'mlp', 'nick': 'good', 'score': 9, 'comment': ''}, 'tok-v')
         self.assertEqual(res['statusCode'], 422)   # above the autograder score at the deadline

@@ -21,6 +21,7 @@ def load_homeworks():
       grading     "defence" (default) or "autograder" — no defence, best run counts
       undefended  fraction of the best run without a defence, 0 by default
       cap         what limits the defence score: "deadline" (default), "best", "max"
+      defence_minutes  time budget for one defence on the page, 10 by default
     """
     raw = os.getenv('HOMEWORKS', '').strip()
     if not raw:
@@ -32,7 +33,8 @@ def load_homeworks():
         if deadline.tzinfo is None:
             deadline = deadline.replace(tzinfo=timezone.utc)
         out[name] = {'id': item['id'], 'deadline': deadline, 'max_points': float(item.get('max_points', 100)),
-                     'grading': item.get('grading', 'defence')}
+                     'grading': item.get('grading', 'defence'),
+                     'defence_minutes': float(item.get('defence_minutes', 10))}
         if 'undefended' in item:
             out[name]['undefended'] = float(item['undefended'])
         if 'cap' in item:

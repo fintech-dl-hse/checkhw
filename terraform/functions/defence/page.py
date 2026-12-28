@@ -1,4 +1,8 @@
-"""HTML for the defence grades page, in the style of the course site."""
+"""HTML for the defence grades pages, in the style of the course site.
+
+Two pages: the list of students (pick one) and the focus page of one student
+(with the only grade form on it and a defence timer).
+"""
 
 import html
 import json
@@ -64,20 +68,17 @@ tr.pick:hover td { background: var(--accent-glow); }
 tr.sel td { background: var(--accent-glow); }
 tr.sel td:first-child { box-shadow: inset 4px 0 0 var(--accent); }
 .cmt { max-width: 22rem; overflow: hidden; text-overflow: ellipsis; color: var(--text-dim); font-size: 0.84rem; font-weight: 500; }
-.layout { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 1rem; align-items: start; }
-@media (max-width: 1100px) { .layout { grid-template-columns: 1fr; } .panel { position: static; } }
-.panel { position: sticky; top: 1rem; }
-.panel .card { padding: 1.1rem 1.2rem; overflow: visible; }
-.panel h2 { font-size: 1.15rem; margin-bottom: 0.1rem; }
+.panel .card { padding: 1.5rem 1.7rem; overflow: visible; }
+.panel h2 { font-size: 1.9rem; margin-bottom: 0.15rem; }
 .panel .nick { color: var(--text-dim); font-size: 0.85rem; margin-bottom: 0.8rem; }
 .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-bottom: 0.6rem; }
 .fact { background: var(--surface2); border-radius: 8px; padding: 0.5rem 0.7rem; }
 .fact .l { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-dim); }
 .fact .v { font-size: 1.15rem; font-weight: 700; }
 .panel label { display: block; font-size: 0.82rem; color: var(--text-dim); margin: 0.7rem 0 0.25rem; }
-.panel input[type=number] { font: inherit; font-size: 1.3rem; font-weight: 700; width: 9rem; border: 1px solid var(--border);
+.panel input[type=number] { font: inherit; font-size: 1.8rem; font-weight: 700; width: 11rem; border: 1px solid var(--border);
        border-radius: 8px; padding: 0.45rem 0.7rem; }
-.panel textarea { font: inherit; font-size: 0.95rem; width: 100%; min-height: 10rem; resize: vertical; border: 1px solid var(--border);
+.panel textarea { font: inherit; font-size: 1.02rem; width: 100%; min-height: 16rem; resize: vertical; border: 1px solid var(--border);
        border-radius: 8px; padding: 0.6rem 0.7rem; }
 .panel .actions { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; margin-top: 1rem; }
 .panel .btn.primary { padding: 0.6rem 1.4rem; }
@@ -90,27 +91,30 @@ tr.sel td:first-child { box-shadow: inset 4px 0 0 var(--accent); }
 .center { min-height: 70vh; display: flex; align-items: center; justify-content: center; }
 .alert { background: var(--bad-bg); border: 2px solid var(--bad); border-radius: var(--radius); color: var(--bad);
          padding: 1.2rem 1.6rem; font-weight: 600; max-width: 30rem; text-align: center; }
+a.row, a.row:visited, a.row:hover { color: inherit; text-decoration: none; display: table-row; }
+a.row:hover td { background: var(--accent-glow); }
+.back { font-size: 0.9rem; color: var(--accent); text-decoration: none; font-weight: 600; }
+.focus .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 1rem; }
+.timer { font-variant-numeric: tabular-nums; font-size: 2rem; font-weight: 700; color: var(--ok); background: var(--surface);
+         border: 1px solid var(--border); border-radius: var(--radius); padding: 0.4rem 1.2rem; white-space: nowrap; }
+.timer.warn { color: var(--warn); }
+.timer.over { color: var(--bad); background: var(--bad-bg); border-color: var(--bad); }
+.timer small { display: block; font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-dim); text-align: center; }
+.focus .panel { max-width: 860px; margin: 3vh auto 0; }
+.focus .panel .card { padding: 1.6rem 1.8rem; }
+.panel .back { display: inline-block; margin-bottom: 0.8rem; }
+.panel .done { font-size: 1.05rem; color: var(--ok); font-weight: 600; margin-left: 0.4rem; }
 """
-SCRIPT = r"""
+COMMON = r"""
 const HW = __HW__;
 const MODE = __MODE__;   // "defence" — assistants grade the defence; "autograder" — no defence
 const OPEN = __OPEN__;   // deadline not reached yet: defence comes later
 const AUTO = MODE === 'autograder';
-const params = new URLSearchParams(location.search);
-const state = {rows: [], filter: AUTO ? 'all' : (params.get('f') || 'todo'), q: '', u: params.get('u') || ''};
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = v => v === null || v === undefined ? '—' : (Math.round(v * 100) / 100).toLocaleString('ru-RU');
 const who = r => r.fio || r.nick;
-const byNick = n => state.rows.find(r => r.nick === n);
-
-// The selected student lives in the URL, so a reload keeps them open.
-function setUrl(nick) {
-    const p = new URLSearchParams(location.search);
-    if (nick) p.set('u', nick); else p.delete('u');
-    if (state.filter !== 'todo') p.set('f', state.filter); else p.delete('f');
-    history.replaceState(null, '', location.pathname + '?' + p);
-}
+const when = t => new Date(t * 1000).toLocaleString('ru-RU');
 
 function statusOf(r) {
     if (AUTO) return r.best > 0 ? ['ok', 'автогрейдер'] : r.runs ? ['warn', 'нет результата'] : ['off', 'нет прогонов'];
@@ -119,6 +123,31 @@ function statusOf(r) {
     if (OPEN) return ['off', 'ещё сдаётся'];
     return ['ok', 'готов к защите'];
 }
+
+async function save(form, hw, nick) {
+    const fd = new FormData(form);
+    const res = await fetch('/api/grade', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({hw: HW, nick, score: fd.get('score'), comment: fd.get('comment'), rev: +form.dataset.rev})});
+    const data = await res.json();
+    return {ok: res.ok, error: data.error, row: data.row};
+}
+
+function commentLabel(r) {
+    return r.ceiling < 10 ? 'Комментарий (обязателен: потолок ниже 10)' : 'Комментарий — обязателен, если оценка ниже 10';
+}
+function formHtml(r) {
+    const g = r.grade || {};
+    return `
+          <label for="score">Оценка защиты, 0–${fmt(r.ceiling)} (шаг 0.5)</label>
+          <input id="score" type="number" name="score" min="0" max="${r.ceiling}" step="0.5" value="${g.score ?? ''}" placeholder="0–${fmt(r.ceiling)}" required>
+          <label for="comment">${commentLabel(r)}</label>
+          <textarea id="comment" name="comment" maxlength="4000" placeholder="Почему такая оценка: что спросили, что ответил, где ошибся">${esc(g.comment || '')}</textarea>`;
+}
+"""
+
+LIST_SCRIPT = r"""
+const state = {rows: [], filter: AUTO ? 'all' : (new URLSearchParams(location.search).get('f') || 'todo'), q: ''};
+const byNick = n => state.rows.find(r => r.nick === n);
 
 function visible(r) {
     if (!AUTO) {
@@ -131,10 +160,15 @@ function visible(r) {
     return !q || r.nick.toLowerCase().includes(q) || (r.fio || '').toLowerCase().includes(q);
 }
 
+// The focus page starts its timer from the `t` in the link.
+function focusUrl(nick) {
+    return `/hw/${HW}/${encodeURIComponent(nick)}?t=${Math.floor(Date.now() / 1000)}`;
+}
+
 function rowHtml(r) {
     const [cls, label] = statusOf(r);
     const g = r.grade || {};
-    return `<tr class="${g.score !== undefined ? 'graded' : ''} ${r.admitted ? 'pick' : 'off'} ${r.nick === state.u ? 'sel' : ''}" data-nick="${esc(r.nick)}">
+    const cells = `
       <td class="stu"><b>${esc(who(r))}</b><span>${esc(r.nick)}</span></td>
       <td class="num">${fmt(r.admission)}</td>
       <td class="num">${fmt(r.best)}</td>
@@ -142,77 +176,15 @@ function rowHtml(r) {
       <td><span class="badge ${cls}">${label}</span></td>${AUTO ? '' : `
       <td class="num">${g.score === undefined ? '—' : fmt(g.score)}</td>
       <td class="cmt" title="${esc(g.comment || '')}">${esc(g.comment || '')}</td>`}
-      <td class="final" title="${AUTO || g.score !== undefined ? '' : 'Без защиты: ' + fmt(r.auto_only)}">${fmt(r.final)}</td>
-    </tr>`;
-}
-
-function panelHtml() {
-    const r = byNick(state.u);
-    if (AUTO) return '';
-    if (!r) return `<div class="card"><div class="empty">Выберите студента в таблице</div></div>`;
-    const g = r.grade || {};
-    if (!r.admitted) return `<div class="card">
-        <h2>${esc(who(r))}</h2><div class="nick">${esc(r.nick)}</div>
-        <div class="empty">${r.runs ? 'Не допущен: нет успешного прогона до дедлайна' : 'Нет прогонов'}</div></div>`;
-    const prev = g.assistant ? `<div class="prev">Было: <b>${fmt(g.score)}</b> · ${esc(g.assistant)}, ${new Date(g.updated_at * 1000).toLocaleString('ru-RU')}<br>${esc(g.comment || '')}</div>` : '';
-    const commentLabel = r.ceiling < 10 ? 'Комментарий (обязателен: потолок ниже 10)' : 'Комментарий — обязателен, если оценка ниже 10';
-    return `<div class="card">
-        <h2>${esc(who(r))}</h2><div class="nick">${esc(r.nick)} · прогонов: ${r.runs}</div>
-        <div class="facts">
-          <div class="fact"><div class="l">Автогрейдер на дедлайне</div><div class="v">${fmt(r.admission)}</div></div>
-          <div class="fact"><div class="l">Лучший прогон</div><div class="v">${fmt(r.best)}</div></div>
-        </div>
-        <form id="gform" data-nick="${esc(r.nick)}" data-rev="${g.rev || 0}">
-          <label for="score">Оценка защиты, 0–${fmt(r.ceiling)} (шаг 0.5)</label>
-          <input id="score" type="number" name="score" min="0" max="${r.ceiling}" step="0.5" value="${g.score ?? ''}" placeholder="0–${fmt(r.ceiling)}" required>
-          <label for="comment">${commentLabel}</label>
-          <textarea id="comment" name="comment" maxlength="4000" placeholder="Почему такая оценка: что спросили, что ответил, где ошибся">${esc(g.comment || '')}</textarea>
-          <div class="actions">
-            <button class="btn primary" type="submit">Сохранить</button>
-            <button class="btn" type="button" id="next2">Сохранить и следующий →</button>
-            <span class="note" id="note"></span>
-          </div>
-        </form>${prev}
-    </div>`;
-}
-
-function openNext() {
-    const pool = state.rows.filter(r => r.admitted && !r.grade && r.nick !== state.u);
-    state.u = pool.length ? pool[Math.floor(Math.random() * pool.length)].nick : '';
-    setUrl(state.u);
-    render();
-    if (state.u) $('#score').focus();
-}
-
-async function save(form, thenNext) {
-    const fd = new FormData(form);
-    const note = $('#note');
-    note.className = 'note'; note.textContent = 'Сохраняю…';
-    const res = await fetch('/api/grade', {method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({hw: HW, nick: form.dataset.nick, score: fd.get('score'), comment: fd.get('comment'), rev: +form.dataset.rev})});
-    const data = await res.json();
-    if (!res.ok) { note.className = 'note err'; note.textContent = data.error; return; }
-    const i = state.rows.findIndex(r => r.nick === form.dataset.nick);
-    state.rows[i] = {...state.rows[i], ...data.row};
-    if (thenNext) { openNext(); return; }
-    render();
-    const n2 = $('#note'); n2.className = 'note ok'; n2.textContent = 'Сохранено';
+      <td class="final" title="${AUTO || g.score !== undefined ? '' : 'Без защиты: ' + fmt(r.auto_only)}">${fmt(r.final)}</td>`;
+    if (AUTO || !r.admitted) return `<tr class="${g.score !== undefined ? 'graded' : ''} off">${cells}</tr>`;
+    return `<a class="row ${g.score !== undefined ? 'graded' : ''}" href="${focusUrl(r.nick)}">${cells}</a>`;
 }
 
 function render() {
     const rows = state.rows.filter(visible);
     $('#tbody').innerHTML = rows.map(rowHtml).join('') ||
         `<tr><td colspan="${AUTO ? 5 : 7}" class="num small" style="text-align:center;padding:2rem">Никого не найдено</td></tr>`;
-    document.querySelectorAll('tr.pick').forEach(tr => tr.addEventListener('click', () => {
-        state.u = tr.dataset.nick; setUrl(state.u); render(); $('#score').focus();
-    }));
-    $('#panel').innerHTML = panelHtml();
-    const form = $('#gform');
-    if (form) {
-        form.addEventListener('submit', e => { e.preventDefault(); save(form, false); });
-        form.addEventListener('input', () => { $('#note').textContent = ''; });
-        $('#next2').addEventListener('click', () => save(form, true));
-    }
     const admitted = state.rows.filter(r => r.admitted);
     const graded = state.rows.filter(r => r.grade);
     $('#t-all').textContent = state.rows.length;
@@ -224,30 +196,118 @@ function render() {
 async function load() {
     const data = await (await fetch('/api/hw/' + HW)).json();
     state.rows = data.rows;
-    if (state.u && !byNick(state.u)) state.u = '';
     render();
-    if (state.u) $('#score')?.focus();
 }
 $('#filter').value = state.filter;
-$('#filter').addEventListener('change', e => { state.filter = e.target.value; setUrl(state.u); render(); });
+$('#filter').addEventListener('change', e => {
+    state.filter = e.target.value;
+    const p = new URLSearchParams(location.search);
+    if (state.filter !== 'todo') p.set('f', state.filter); else p.delete('f');
+    history.replaceState(null, '', location.pathname + (p.toString() ? '?' + p : ''));
+    render();
+});
 $('#q').addEventListener('input', e => { state.q = e.target.value; render(); });
-if ($('#next')) $('#next').addEventListener('click', openNext);
-window.addEventListener('popstate', () => { state.u = new URLSearchParams(location.search).get('u') || ''; render(); });
+if ($('#next')) $('#next').addEventListener('click', () => {
+    const pool = state.rows.filter(r => r.admitted && !r.grade);
+    if (!pool.length) { $('#next-out').textContent = 'Все допущенные оценены'; return; }
+    location.href = focusUrl(pool[Math.floor(Math.random() * pool.length)].nick);
+});
+load();
+"""
+
+FOCUS_SCRIPT = r"""
+const NICK = __NICK__;
+const MINUTES = __MINUTES__;
+const state_rows = [];
+
+// The timer counts from the `t` in the URL, so a reload does not reset it.
+const start = (+new URLSearchParams(location.search).get('t') || Math.floor(Date.now() / 1000)) * 1000;
+const total = MINUTES * 60;
+function tick() {
+    const left = total - Math.floor((Date.now() - start) / 1000);
+    const el = $('#timer');
+    const mmss = s => `${Math.floor(Math.abs(s) / 60)}:${String(Math.abs(s) % 60).padStart(2, '0')}`;
+    if (left >= 0) {
+        el.className = 'timer' + (left <= 60 ? ' warn' : '');
+        el.innerHTML = `${mmss(left)}<small>осталось</small>`;
+    } else {
+        el.className = 'timer over';
+        el.innerHTML = `+${mmss(left)}<small>время вышло</small>`;
+    }
+}
+setInterval(tick, 1000); tick();
+
+async function load() {
+    const data = await (await fetch('/api/hw/' + HW)).json();
+    state_rows.push(...data.rows);
+    const row = data.rows.find(r => r.nick === NICK);
+    if (!row) { location.href = '/hw/' + HW; return; }
+    const g = row.grade || {};
+    $('#name').textContent = who(row);
+    $('#nick').textContent = row.nick + ' · прогонов: ' + row.runs;
+    $('#adm').textContent = fmt(row.admission);
+    $('#best').textContent = fmt(row.best);
+    if (!row.admitted) {
+        $('#form').innerHTML = `<div class="empty">${row.runs ? 'Не допущен: нет успешного прогона до дедлайна' : 'Нет прогонов'}</div>`;
+        $('#save-next').disabled = true;
+        return;
+    }
+    $('#form').insertAdjacentHTML('beforeend', formHtml(row));
+    $('#form').dataset.rev = g.rev || 0;
+    if (g.assistant) $('#prev').innerHTML = `Было: <b>${fmt(g.score)}</b> · ${esc(g.assistant)}, ${when(g.updated_at)}<br>${esc(g.comment || '')}`;
+    $('#score').focus();
+}
+
+function nextUrl() {
+    const pool = state_rows.filter(r => r.admitted && !r.grade && r.nick !== NICK);
+    if (!pool.length) return '/hw/' + HW;
+    const n = pool[Math.floor(Math.random() * pool.length)].nick;
+    return `/hw/${HW}/${encodeURIComponent(n)}?t=${Math.floor(Date.now() / 1000)}`;
+}
+async function submit(andNext) {
+    const form = $('#form');
+    const note = $('#note');
+    note.className = 'note'; note.textContent = 'Сохраняю…';
+    const res = await save(form, HW, NICK);
+    if (!res.ok) { note.className = 'note err'; note.textContent = res.error; return; }
+    if (andNext) { location.href = nextUrl(); return; }
+    form.dataset.rev = res.row.grade.rev;
+    form.querySelector('[type=submit]').disabled = true;
+    note.className = 'note done'; note.textContent = 'Сохранено';
+}
+$('#save-next').addEventListener('click', () => submit(true));
+$('#form').addEventListener('submit', e => { e.preventDefault(); submit(false); });
+$('#form').addEventListener('input', () => { const n = $('#note'); n.className = 'note'; n.textContent = ''; $('#form').querySelector('[type=submit]').disabled = false; });
+
 load();
 """
 
 
-def _shell(title, body, script=''):
+def _shell(title, body, script='', cls=''):
     return (
         '<!DOCTYPE html>\n<html lang="ru">\n<head>\n<meta charset="UTF-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1.0">\n'
-        f'<title>{html.escape(title)}</title>\n<style>{STYLE}</style>\n</head>\n<body>\n'
+        f'<title>{html.escape(title)}</title>\n<style>{STYLE}</style>\n</head>\n<body{cls}>\n'
         f'{body}\n<script>{script}</script>\n</body>\n</html>\n'
     )
 
 
 def error_page(message, status_title='Нет доступа'):
     return _shell(status_title, f'    <div class="center">\n        <div class="alert">! {html.escape(message)}</div>\n    </div>')
+
+
+def _script(name, hw, text):
+    return (COMMON + text).replace('__HW__', json.dumps(name)) \
+        .replace('__MODE__', json.dumps('autograder' if hw.get('grading') == 'autograder' else 'defence')) \
+        .replace('__OPEN__', json.dumps(datetime.now(timezone.utc) < hw['deadline']))
+
+
+def _tabs(name, assistant, homeworks):
+    return ''.join(
+        f'<a class="tab{" active" if n == name else ""}" href="/hw/{html.escape(n)}">{html.escape(n)}'
+        f'{" ⚙" if homeworks[n].get("grading") == "autograder" else ""}'
+        f'<span>до {homeworks[n]["deadline"].strftime("%d.%m")}</span></a>'
+        for n in assistant['homeworks'])
 
 
 DEFENCE_HEAD = '<th>Оценка защиты</th>\n                <th>Комментарий</th>'
@@ -258,27 +318,33 @@ DEFENCE_FILTER = '''<option value="todo">Допущенные без оценк�
                 <option value="graded">Только оценённые</option>'''
 DEFENCE_HELP = ('Итог за домашку — оценка защиты; без защиты домашка ничего не стоит. Оценка защиты не выше {cap}; '
                 'если она ниже 10, нужен комментарий. К защите допускаются студенты с успешным прогоном до дедлайна. '
-                'Студент выбирается в таблице, оценка ставится в карточке справа.')
+                'Студент открывается по клику, оценка ставится на его странице.')
 AUTO_HELP = 'Эта домашка оценивается только автогрейдером, защиты нет: итог — лучший прогон.'
 CAPS = {'deadline': 'автогрейдера на дедлайне', 'best': 'лучшего прогона автогрейдера', 'max': '10'}
 
-TILES = '''        <div class="tiles">
+LIST = '''    <div class="container">
+        <header>
+            <div>
+                <h1>Защита домашек</h1>
+                <p>Глубинное обучение · Финтех ВШЭ · 2027 · {name}</p>
+            </div>
+            <div class="who">Ассистент<br><b>{assistant}</b></div>
+        </header>
+
+        <nav class="tabs">{tabs}</nav>
+        <div class="tiles">
             <div class="tile"><div class="n" id="t-all">0</div><div class="l">Студентов</div></div>
             <div class="tile accent"><div class="n" id="t-adm">0</div><div class="l">{admitted}</div></div>
             <div class="tile ok"><div class="n" id="t-graded">0</div><div class="l">Оценены</div></div>
             <div class="tile"><div class="n" id="t-left">0</div><div class="l">Осталось оценить</div></div>
         </div>
-'''
-TOOLBAR = '''        <div class="toolbar">
+        <div class="toolbar">
             <input type="search" id="q" placeholder="Имя или ник">
             <select id="filter">{filter}
                 <option value="off">Только без результата</option>
             </select>
             {next}
         </div>
-'''
-NEXT = '<button class="btn" id="next" type="button">Кто защищает следующим?</button>'
-TABLE = '''        <div class="layout">
         <div class="card">
         <table>
             <thead><tr>
@@ -292,41 +358,57 @@ TABLE = '''        <div class="layout">
             <tbody id="tbody"><tr><td colspan="{cols}" class="num small">Загружаю…</td></tr></tbody>
         </table>
         </div>
-        <aside class="panel" id="panel"></aside>
-        </div>
 
         <p class="help">{help}</p>
     </div>'''
 
+FOCUS = '''    <div class="focus">
+    <div class="container">
+        <div class="top">
+            <div>
+                <a class="back" href="/hw/{name}">← все студенты</a>
+                <p class="sub">Защита · {name} · {assistant}</p>
+            </div>
+            <div class="timer" id="timer"></div>
+        </div>
+        <aside class="panel">
+        <div class="card">
+            <h2 id="name">…</h2>
+            <div class="nick" id="nick"></div>
+            <div class="facts">
+              <div class="fact"><div class="l">Автогрейдер на дедлайне</div><div class="v" id="adm">—</div></div>
+              <div class="fact"><div class="l">Лучший прогон</div><div class="v" id="best">—</div></div>
+            </div>
+            <form id="form" data-nick="{nick}" data-rev="0"></form>
+            <div class="actions">
+                <button class="btn primary" type="submit" form="form">Сохранить</button>
+                <button class="btn" type="button" id="save-next">Сохранить и следующий →</button>
+                <span class="note" id="note"></span>
+            </div>
+            <div class="prev" id="prev"></div>
+        </div>
+        </aside>
+    </div>
+    </div>'''
 
-def page(name, assistant, homeworks):
+
+def page(name, assistant, homeworks, focus=None):
     hw = homeworks[name]
     auto = hw.get('grading') == 'autograder'
-    open_ = datetime.now(timezone.utc) < hw['deadline']
-    tabs = ''.join(
-        f'<a class="tab{" active" if n == name else ""}" href="/hw/{html.escape(n)}">{html.escape(n)}'
-        f'{" ⚙" if homeworks[n].get("grading") == "autograder" else ""}'
-        f'<span>до {homeworks[n]["deadline"].strftime("%d.%m")}</span></a>'
-        for n in assistant['homeworks'])
-    body = f'''    <div class="container">
-        <header>
-            <div>
-                <h1>Защита домашек</h1>
-                <p>Глубинное обучение · Финтех ВШЭ · 2027 · {html.escape(name)}</p>
-            </div>
-            <div class="who">Ассистент<br><b>{html.escape(assistant["name"])}</b></div>
-        </header>
-
-        <nav class="tabs">{tabs}</nav>
-''' + TILES.format(admitted='С результатом' if auto else 'Допущены к защите') + TOOLBAR.format(
-        filter=AUTO_FILTER if auto else DEFENCE_FILTER, next='' if auto else NEXT) + TABLE.format(
-        defence_head='' if auto else DEFENCE_HEAD,
-        cols=5 if auto else 7,
+    tabs = _tabs(name, assistant, homeworks)
+    if focus:
+        body = FOCUS.format(name=html.escape(name), assistant=html.escape(assistant['name']), nick=html.escape(focus))
+        script = _script(name, hw, FOCUS_SCRIPT).replace('__NICK__', json.dumps(focus)) \
+            .replace('__MINUTES__', json.dumps(hw.get('defence_minutes', 10)))
+        return _shell(f'Защита · {name}', body, script, cls=' class="focus"')
+    body = LIST.format(
+        name=html.escape(name), assistant=html.escape(assistant['name']), tabs=tabs,
+        admitted='С результатом' if auto else 'Допущены к защите',
+        filter=AUTO_FILTER if auto else DEFENCE_FILTER,
+        next='' if auto else '<button class="btn" id="next" type="button">Кто защищает следующим?</button>',
+        defence_head='' if auto else DEFENCE_HEAD, cols=5 if auto else 7,
         no_defence='<th title="Сколько прогонов сделано">Прогонов</th>' if auto else '',
         final_title='Лучший прогон автогрейдера' if auto else 'Оценка защиты',
         help=AUTO_HELP if auto else DEFENCE_HELP.format(cap=CAPS.get(hw.get('cap', 'deadline'), '')),
     )
-    script = (SCRIPT.replace('__HW__', json.dumps(name))
-              .replace('__MODE__', json.dumps('autograder' if auto else 'defence'))
-              .replace('__OPEN__', json.dumps(open_)))
-    return _shell(f'Защита · {name}', body, script)
+    return _shell(f'Защита · {name}', body, _script(name, hw, LIST_SCRIPT))
