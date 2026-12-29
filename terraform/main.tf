@@ -217,6 +217,8 @@ resource "yandex_function" "check-letters-tf" {
 # Поток 2027: оценки идут из GitLab-класса (gitlab_classroom), страница защит — assistants only.
 # Функции включаются, только когда указаны id секретов Vault (переменные terraform):
 # иначе `apply` падает на несуществующем секрете и тянет за собой остальное.
+# Значения переменных — в terraform.tfvars (id секретов секретами не являются);
+# сами ключи и ростер студентов — только в Lockbox, в репозиторий не попадают.
 
 variable "gitlab_token_secret" {
     type    = string
@@ -225,7 +227,7 @@ variable "gitlab_token_secret" {
 
 variable "defence_secrets" {
     type    = string
-    default = ""   # id секрета Vault с ключами ASSISTANT_TOKENS и ROSTER
+    default = ""   # id секрета Vault с ключами ASSISTANT_TOKENS и ROSTER ({"<ник>": "ФИО"})
 }
 
 resource "yandex_function" "gitlab-grade-hook-tf" {
@@ -281,12 +283,9 @@ resource "yandex_function" "defence-tf" {
     }
 }
 
-variable "roster_json" {
-    type    = string
-    default = ""   # JSON {"<ник GitLab>": "ФИО"} — имена в таблице результатов
-}
-
+# Публичная таблица результатов: имена студентов — из того же секрета, что у страницы защит.
 resource "yandex_function" "results2027-tf" {
+    count              = var.defence_secrets == "" ? 0 : 1
     name               = "results2027-tf"
     description        = "Results table for the 2027 flow: autograder runs + defence grades, public"
     runtime            = "python314"
@@ -298,7 +297,11 @@ resource "yandex_function" "results2027-tf" {
         YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
         HOMEWORKS    = "[]"   # same list as defence-tf
-        ROSTER       = var.roster_json
+    }
+    secrets {
+        id                   = var.defence_secrets
+        key                  = "ROSTER"
+        environment_variable = "ROSTER"
     }
     content {
         zip_filename = "functions/results2027.zip"
@@ -313,7 +316,7 @@ variable "telegram_secrets" {
 # Привязка Telegram: бот зовёт её, когда студент открыл t.me/<бот>?start=<hash>.
 # Хеш — сам пропуск, токен бота этой функции не нужен.
 resource "yandex_function" "telegram-bind-tf" {
-    count              = var.telegram_secrets == "" ? 0 : 1
+    count              = var.telegram_secrets == "" || var.defence_secrets == "" ? 0 : 1
     name               = "telegram-bind-tf"
     description        = "Bind a Telegram chat to a student by the link hash (called by the course bot)"
     runtime            = "python314"
@@ -324,7 +327,11 @@ resource "yandex_function" "telegram-bind-tf" {
     environment = {
         YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
-        ROSTER       = var.roster_json
+    }
+    secrets {
+        id                   = var.defence_secrets
+        key                  = "ROSTER"
+        environment_variable = "ROSTER"
     }
     secrets {
         id                   = var.telegram_secrets
@@ -349,7 +356,6 @@ resource "yandex_function" "telegram-drain-tf" {
     environment = {
         YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
-        ROSTER       = var.roster_json
     }
     secrets {
         id                   = var.telegram_secrets
@@ -374,7 +380,7 @@ resource "yandex_function_trigger" "telegram-drain-timer" {
 
 # /grades бота: оценки и накоп студента по chat_id (та же математика, что results2027).
 resource "yandex_function" "telegram-grades-tf" {
-    count              = var.telegram_secrets == "" ? 0 : 1
+    count              = var.telegram_secrets == "" || var.defence_secrets == "" ? 0 : 1
     name               = "telegram-grades-tf"
     description        = "Student's grades and total for the bound Telegram chat (called by the course bot)"
     runtime            = "python314"
@@ -385,8 +391,12 @@ resource "yandex_function" "telegram-grades-tf" {
     environment = {
         YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
-        ROSTER       = var.roster_json
         HOMEWORKS    = "[]"   # same list as defence-tf
+    }
+    secrets {
+        id                   = var.defence_secrets
+        key                  = "ROSTER"
+        environment_variable = "ROSTER"
     }
     secrets {
         id                   = var.telegram_secrets
