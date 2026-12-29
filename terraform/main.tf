@@ -31,7 +31,7 @@ provider "yandex" {
 resource "yandex_function" "start-compute-tf" {
     name               = "start-compute-tf"
     description        = "Test function to start compute instance"
-    user_hash          = "v0.0.28"
+    user_hash          = "v0.0.29"
     runtime            = "golang121"
     entrypoint         = "start_compute.StartComputeInstances"
     memory             = "128"
@@ -45,7 +45,7 @@ resource "yandex_function" "start-compute-tf" {
 resource "yandex_function" "start-compute-gpu-tf" {
     name               = "start-compute-gpu-tf"
     description        = "Test function to start compute instance"
-    user_hash          = "v0.0.28"
+    user_hash          = "v0.0.29"
     runtime            = "golang121"
     entrypoint         = "start_compute.StartComputeInstancesGPU"
     memory             = "128"
@@ -59,7 +59,7 @@ resource "yandex_function" "start-compute-gpu-tf" {
 resource "yandex_function" "start-compute-gpu-agent-tf" {
     name               = "start-compute-gpu-agent-tf"
     description        = "Test function to start compute instance for agents"
-    user_hash          = "v0.0.28"
+    user_hash          = "v0.0.29"
     runtime            = "golang121"
     entrypoint         = "start_compute.StartComputeInstancesGPUAgent"
     memory             = "128"
