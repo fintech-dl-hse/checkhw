@@ -19,6 +19,7 @@ import json
 import os
 import re
 import threading
+import time
 from datetime import datetime, timezone
 
 import requests
@@ -26,6 +27,8 @@ import requests
 from notify import grade_text, make_notifier
 
 STATE = {}
+TRACE_POLLS = 8          # сколько раз перечитать лог, пока раннер не отдаст GRADE
+TRACE_POLL_SECONDS = 3
 
 # Не привязано к началу строки: API trace ставит перед текстом секционный префикс вида «01O ».
 GRADE_RE = re.compile(r'\bGRADE\s+(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)')
@@ -187,14 +190,23 @@ def collect(payload, gitlab):
     job_id = str(payload['CI_JOB_ID'])
     job = gitlab.job(payload['CI_PROJECT_PATH'], job_id)
     status, finished = job.get('status') or '', job.get('finished_at')
-    if status == 'running':
+    running = status == 'running'
+    if running:
         # Хук зовёт after_script самого джоба: джоб ещё жив, а GRADE уже напечатан. Статус
         # фазы script GitLab передаёт в CI_JOB_STATUS — по нему и судим, время — сейчас.
         status = payload.get('CI_JOB_STATUS') or ''
         finished = None
     if status not in ('success', 'failed'):
         raise HookError(f'джоб в статусе {status!r}, оценки нет')
-    score, maximum = parse_grade(gitlab.trace(payload['CI_PROJECT_PATH'], job_id))
+    trace = lambda: gitlab.trace(payload['CI_PROJECT_PATH'], job_id)
+    score, maximum = parse_grade(trace())
+    if running:
+        # Раннер отдаёт лог GitLab-у кусками: в момент after_script строки GRADE там может ещё не быть.
+        for _ in range(TRACE_POLLS):
+            if score is not None:
+                break
+            time.sleep(TRACE_POLL_SECONDS)
+            score, maximum = parse_grade(trace())
     return {
         'hw': hw, 'nick': nick, 'job_id': job_id,
         'project_path': payload['CI_PROJECT_PATH'],
