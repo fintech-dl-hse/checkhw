@@ -366,9 +366,30 @@ resource "yandex_function" "telegram-drain-tf" {
     count              = var.telegram_secrets == "" ? 0 : 1
     name               = "telegram-drain-tf"
     user_hash          = "v1"
-    description        = "Notification queue for the course bot: handler_queue lists, handler_ack marks delivered"
+    description        = "Notification queue for the course bot: handler_queue lists what is to be delivered"
     runtime            = "python314"
     entrypoint         = "index.handler_queue"
+    memory             = "128"
+    execution_timeout  = "30"
+    service_account_id = "aje2vrnb5es84q89kblm"
+    environment = {
+        YDB_DATABASE = local.ydb_database
+        YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
+    }
+    content {
+        zip_filename = "functions/telegram_notify.zip"
+    }
+}
+
+# Отметка о доставке: тот же zip, другой entrypoint. Отдельная функция: у прямой ссылки
+# функции один entrypoint, а боту нужен и список, и ack.
+resource "yandex_function" "telegram-ack-tf" {
+    count              = var.telegram_secrets == "" ? 0 : 1
+    name               = "telegram-ack-tf"
+    user_hash          = "v1"
+    description        = "Notification ack for the course bot: handler_ack marks delivered / failed"
+    runtime            = "python314"
+    entrypoint         = "index.handler_ack"
     memory             = "128"
     execution_timeout  = "30"
     service_account_id = "aje2vrnb5es84q89kblm"
@@ -447,6 +468,7 @@ resource "yandex_function_iam_binding" "public-2027" {
         results2027        = yandex_function.results2027-tf[0]
         telegram-bind      = yandex_function.telegram-bind-tf[0]
         telegram-drain     = yandex_function.telegram-drain-tf[0]
+        telegram-ack       = yandex_function.telegram-ack-tf[0]
         telegram-grades    = yandex_function.telegram-grades-tf[0]
         roster-sync        = yandex_function.roster-sync-tf[0]
     }

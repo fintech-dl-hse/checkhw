@@ -1,6 +1,7 @@
 """Команды утилиты: python3 -m gitlab_classroom <команда> --help."""
 
 import argparse
+import os
 import sys
 from collections import Counter
 
@@ -201,6 +202,13 @@ def update_existing(gl, args, hw, nick, path, project, infra):
         plan(f"{nick}: обновить {path} ({names})")
 
 
+def ensure_hook(gl, project, url):
+    """Webhook джобов студенческого проекта -> функция оценок; без него оценка из after_script не доходит."""
+    state = gl.ensure_job_hook(project["id"], url)
+    if state != "kept":
+        print(f"  ✓ {project['path_with_namespace']}: webhook джобов {state}")
+
+
 def cmd_release(gl, settings, args):
     hw = load_homework(args.homework)
     source = gl.project_by_path(settings.source_project(hw))
@@ -231,9 +239,11 @@ def cmd_release(gl, settings, args):
         project = gl.project_by_path(path)
         if project is not None:
             update_existing(gl, args, hw, nick, path, project, infra)
+            if args.apply and args.hook_url:
+                ensure_hook(gl, project, args.hook_url)
             continue
         if not args.apply:
-            plan(f"{nick}: создать {path}, защитить main, разрешить job token")
+            plan(f"{nick}: создать {path}, защитить main, разрешить job token, webhook джобов")
             continue
         project = gl.create_project(subgroup["id"], hw.hw_id, hw.hw_id, builds_access_level="enabled",
                                     auto_devops_enabled=False, auto_cancel_pending_pipelines="enabled")
@@ -242,6 +252,8 @@ def cmd_release(gl, settings, args):
         # и его джоб не должен начать клонировать эталон раньше, чем разрешение вступит в силу.
         gl.allow_job_token(source["id"], project["id"])
         gl.commit(project["id"], f"{hw.hw_id}: выдача домашки", actions)
+        if args.hook_url:
+            ensure_hook(gl, project, args.hook_url)
         print(f"  ✓ {nick}: {project['web_url']}")
     if not args.apply:
         print("Ничего не изменено — это план. Для применения добавьте --apply.")
@@ -317,6 +329,8 @@ def build_parser():
     release.add_argument("--apply", action="store_true", help="изменить, а не только показать план")
     release.add_argument("--update", action="store_true",
                          help="уже выданные проекты: подтянуть всё, кроме ноутбука, до эталона")
+    release.add_argument("--hook-url", default=os.environ.get("GRADE_HOOK_URL", ""), metavar="URL",
+                         help="webhook джобов студенческих проектов (по умолчанию $GRADE_HOOK_URL)")
     release.set_defaults(fn=cmd_release)
     welcome = sub.add_parser("welcome", help="личный репозиторий welcome с ссылкой бота для уведомлений")
     who = welcome.add_mutually_exclusive_group(required=True)

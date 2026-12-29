@@ -16,6 +16,14 @@ PROJECT_CREATION_BY_OWNERS = "maintainer"
 SUBGROUP_CREATION_BY_OWNERS = "owner"
 
 
+# Webhook проекта: только события джобов, всё остальное выключено.
+JOB_HOOK = {"job_events": True, "push_events": False, "tag_push_events": False,
+            "issue_events": False, "merge_requests_events": False, "pipeline_events": False,
+            "wiki_page_events": False, "release_events": False, "note_events": False,
+            "confidential_issues_events": False, "confidential_note_events": False,
+            "deployment_events": False, "feature_flag_events": False, "vulnerability_events": False}
+
+
 class GitLabError(RuntimeError):
     def __init__(self, method, path, status, body):
         self.status = status
@@ -198,6 +206,20 @@ class GitLab:
         path = f"/projects/{project_id}/ci/lint" if project_id else "/ci/lint"
         result = self.post(path, json={"content": content})
         return result["valid"], result["errors"], result["warnings"]
+
+    def ensure_job_hook(self, project_id, url):
+        """Webhook джобов проекта -> функция оценок ( hook.py из after_script кладёт оценку только
+        если лог уже доехал; обычно строку пишет именно этот webhook). Возвращает added / kept."""
+        wanted = {**JOB_HOOK, "url": url}
+        for hook in self.get_all(f"/projects/{project_id}/hooks"):
+            if hook["url"] == url:
+                needs = {k: v for k, v in wanted.items() if hook.get(k) != v}   # API возвращает все ключи
+                if needs:
+                    self.put(f"/projects/{project_id}/hooks/{hook['id']}", json=needs)
+                    return "updated"
+                return "kept"
+        self.post(f"/projects/{project_id}/hooks", json=wanted)
+        return "added"
 
     def allow_job_token(self, source_project_id, target_project_id):
         """Разрешает джобам проекта target клонировать проект source по CI_JOB_TOKEN."""
