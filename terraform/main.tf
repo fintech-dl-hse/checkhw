@@ -238,6 +238,11 @@ data "yandex_lockbox_secret" "telegram" {
 }
 
 locals {
+  # Домашки потока 2027: срок — две недели с момента выдачи (решение Дмитрия 29.12.2026).
+  # Править при каждом release: id, дата выдачи + 14 дней, максимум баллов автогрейдера.
+  homeworks = jsonencode([
+    {id = "hw-mlp", deadline = "2027-01-12T23:59:59", max_points = 100},
+  ])
     gitlab_version   = try(one(data.yandex_lockbox_secret.gitlab[*].current_version).id, "")
     defence_version  = try(one(data.yandex_lockbox_secret.defence[*].current_version).id, "")
     telegram_version = try(one(data.yandex_lockbox_secret.telegram[*].current_version).id, "")
@@ -294,7 +299,7 @@ resource "yandex_function" "defence-tf" {
     environment = {
         YDB_DATABASE = local.ydb_database
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
-        HOMEWORKS    = "[]"   # заполняется при релизе домашек: [{"id": "hw-mlp", "deadline": "...", "max_points": 100}]
+        HOMEWORKS    = local.homeworks
     }
     secrets {
         id                   = var.defence_secrets
@@ -321,7 +326,7 @@ resource "yandex_function" "results2027-tf" {
     environment = {
         YDB_DATABASE = local.ydb_database
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
-        HOMEWORKS    = "[]"   # same list as defence-tf
+        HOMEWORKS    = local.homeworks
     }
     content {
         zip_filename = "functions/results2027.zip"
@@ -416,7 +421,7 @@ resource "yandex_function" "telegram-grades-tf" {
     environment = {
         YDB_DATABASE = local.ydb_database
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
-        HOMEWORKS    = "[]"   # same list as defence-tf
+        HOMEWORKS    = local.homeworks
     }
     secrets {
         id                   = var.telegram_secrets
