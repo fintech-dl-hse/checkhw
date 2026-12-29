@@ -209,8 +209,8 @@ def ensure_hook(gl, project, url):
         print(f"  ✓ {project['path_with_namespace']}: webhook джобов {state}")
 
 
-def cmd_release(gl, settings, args):
-    hw = load_homework(args.homework)
+def release_context(gl, settings, hw):
+    """Всё общее для выдачи домашки: группы потока, эталон, коммит и инфраструктура."""
     source = gl.project_by_path(settings.source_project(hw))
     if source is None:
         raise SystemExit(f"Эталон {settings.source_project(hw)} не найден — сначала sync {hw.name}")
@@ -220,9 +220,41 @@ def cmd_release(gl, settings, args):
     actions = plan_commit(files, {})
     # Ноутбук с заданием — единственный файл, который студент пишет сам; при обновлении его не трогаем.
     infra = {path: content for path, content in files.items() if path != hw.notebook}
-
     root = root_group(gl, settings)
     hw_group = gl.group_by_path(settings.hw_group)
+    return source, actions, infra, root, hw_group
+
+
+def release_student(gl, settings, hw, year_group, hw_group, user, source, actions, infra, hook_url):
+    """Выдача домашки одному студенту: подгруппа, проект со стубом, webhook джобов.
+
+    Идемпотентна: существующий проект не пересоздаёт и файлы не трогает (обновление
+    инфраструктуры — только руками, `release --update`). Возвращает (project, created)."""
+    nick = user["username"]
+    ensure_student(gl, False, settings, year_group, hw_group, user)
+    path = settings.student_project(hw, nick)
+    project = gl.project_by_path(path)
+    if project is not None:
+        if hook_url:
+            ensure_hook(gl, project, hook_url)
+        print(f"  {nick}: {path} уже есть")
+        return project, False
+    project = gl.create_project(year_group["id"], hw.hw_id, hw.hw_id, builds_access_level="enabled",
+                                auto_devops_enabled=False, auto_cancel_pending_pipelines="enabled")
+    gl.protect_branch(project["id"])
+    # Сначала доступ по job token, потом коммит: коммит со стубом сразу создаёт пайплайн,
+    # и его джоб не должен начать клонировать эталон раньше, чем разрешение вступит в силу.
+    gl.allow_job_token(source["id"], project["id"])
+    gl.commit(project["id"], f"{hw.hw_id}: выдача домашки", actions)
+    if hook_url:
+        ensure_hook(gl, project, hook_url)
+    print(f"  ✓ {nick}: {project['web_url']}")
+    return project, True
+
+
+def cmd_release(gl, settings, args):
+    hw = load_homework(args.homework)
+    source, actions, infra, root, hw_group = release_context(gl, settings, hw)
     year_group = ensure_subgroup(gl, not args.apply, root["id"], settings.year, settings.year)
     if args.all:
         users = students_of(gl, root)
@@ -234,27 +266,23 @@ def cmd_release(gl, settings, args):
     print(f"Выдача {hw.hw_id}: {len(users)} {students_word(len(users))}")
     for user in users:
         nick = user["username"]
-        subgroup = ensure_student(gl, not args.apply, settings, year_group, hw_group, user)
+        if not args.apply:
+            ensure_student(gl, True, settings, year_group, hw_group, user)
+            path = settings.student_project(hw, nick)
+            project = gl.project_by_path(path)
+            if project is not None:
+                update_existing(gl, args, hw, nick, path, project, infra)
+            else:
+                plan(f"{nick}: создать {path}, защитить main, разрешить job token, webhook джобов")
+            continue
         path = settings.student_project(hw, nick)
         project = gl.project_by_path(path)
         if project is not None:
             update_existing(gl, args, hw, nick, path, project, infra)
-            if args.apply and args.hook_url:
+            if args.hook_url:
                 ensure_hook(gl, project, args.hook_url)
             continue
-        if not args.apply:
-            plan(f"{nick}: создать {path}, защитить main, разрешить job token, webhook джобов")
-            continue
-        project = gl.create_project(subgroup["id"], hw.hw_id, hw.hw_id, builds_access_level="enabled",
-                                    auto_devops_enabled=False, auto_cancel_pending_pipelines="enabled")
-        gl.protect_branch(project["id"])
-        # Сначала доступ по job token, потом коммит: коммит со стубом сразу создаёт пайплайн,
-        # и его джоб не должен начать клонировать эталон раньше, чем разрешение вступит в силу.
-        gl.allow_job_token(source["id"], project["id"])
-        gl.commit(project["id"], f"{hw.hw_id}: выдача домашки", actions)
-        if args.hook_url:
-            ensure_hook(gl, project, args.hook_url)
-        print(f"  ✓ {nick}: {project['web_url']}")
+        release_student(gl, settings, hw, year_group, hw_group, user, source, actions, infra, args.hook_url)
     if not args.apply:
         print("Ничего не изменено — это план. Для применения добавьте --apply.")
     return 0

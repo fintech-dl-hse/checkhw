@@ -286,6 +286,44 @@ resource "yandex_function" "gitlab-grade-hook-tf" {
     }
 }
 
+# Выдача домашки по решённому квизу: бот курса присылает chat_id + имя домашки, функция
+# создаёт репозиторий студенту (та же логика, что `gitlab-classroom release --student`).
+# Публичная, поэтому под общим ключом RELEASE_KEY (он же — в конфиге бота).
+resource "yandex_function" "gitlab-release-tf" {
+    count              = var.gitlab_token_secret == "" ? 0 : 1
+    name               = "gitlab-release-tf"
+    user_hash          = "v1"
+    description        = "Release a homework repo to the student who passed the topic quiz (called by the course bot)"
+    runtime            = "python314"
+    entrypoint         = "index.handler"
+    memory             = "128"
+    execution_timeout  = "120"
+    service_account_id = "aje2vrnb5es84q89kblm"
+    environment = {
+        YDB_DATABASE = local.ydb_database
+        YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
+        GITLAB_URL   = "https://git.cs.hse.ru"
+        # gitlab_classroom: поток и webhook оценок для создаваемых проектов.
+        GITLAB_CLASSROOM_YEAR = "2027"
+        GRADE_HOOK_URL        = "https://functions.yandexcloud.net/${yandex_function.gitlab-grade-hook-tf[0].id}"
+    }
+    secrets {
+        id                   = var.gitlab_token_secret
+        version_id           = local.gitlab_version
+        key                  = "GITLAB_TOKEN"
+        environment_variable = "GITLAB_TOKEN"
+    }
+    secrets {
+        id                   = var.gitlab_token_secret
+        version_id           = local.gitlab_version
+        key                  = "RELEASE_KEY"
+        environment_variable = "RELEASE_KEY"
+    }
+    content {
+        zip_filename = "functions/gitlab_release.zip"
+    }
+}
+
 resource "yandex_function" "defence-tf" {
     count              = var.defence_secrets == "" || var.gitlab_token_secret == "" ? 0 : 1
     name               = "defence-tf"
@@ -476,6 +514,7 @@ resource "yandex_function_iam_binding" "public-anon" {
         telegram-ack       = yandex_function.telegram-ack-tf[0]
         telegram-grades    = yandex_function.telegram-grades-tf[0]
         roster-sync        = yandex_function.roster-sync-tf[0]
+        gitlab-release     = yandex_function.gitlab-release-tf[0]
     }
     function_id = each.value.id
     role        = "serverless.functions.invoker"
