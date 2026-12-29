@@ -10,7 +10,7 @@ from pathlib import Path
 
 FUNC = Path(__file__).resolve().parents[2] / 'terraform' / 'functions'
 sys.path.insert(0, str(FUNC / 'telegram_notify'))
-sys.path.insert(0, str(FUNC / 'defence'))  # gitlab_roster, store, autograder — общие модули
+sys.path.append(str(FUNC / 'defence'))  # gitlab_roster, store, autograder — общие модули; append: не отбирать index у telegram_notify
 
 import index  # noqa: E402
 from notify import MemoryNotifier  # noqa: E402
