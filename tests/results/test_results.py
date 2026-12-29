@@ -95,6 +95,12 @@ class Page(unittest.TestCase):
         api = self.call(path='/api')
         self.assertEqual(api['statusCode'], 200)
 
+    def test_gateway_v01_event_uses_url_not_spec_route(self):
+        # API Gateway (payload v0.1): path — маршрут из спеки, реальный путь — в url.
+        res = index.handler({'httpMethod': 'GET', 'path': '/{s0}', 'url': '/api?x=1',
+                             'queryStringParameters': {'x': '1'}, 'headers': {}})
+        self.assertEqual(res['statusCode'], 200)
+
     def test_token_gate(self):
         homeworks, store, runs = make()
         index.set_state(homeworks, store, runs, token='secret')

@@ -20,7 +20,8 @@ from autograder import load_homeworks, load_runs
 import gitlab_roster
 from notify import defence_text, make_notifier
 from page import error_page, page
-from store import Conflict, ValidationError, final_grade, load_assistants, make_store, score_ceiling, validate_grade
+from store import (Conflict, ValidationError, final_grade, load_assistants, make_store, request_path, score_ceiling,
+                 validate_grade)
 
 COOKIE = 'defence_token'
 
@@ -61,7 +62,7 @@ class Request:
     def __init__(self, event):
         headers = {k.lower(): v for k, v in (event.get('headers') or {}).items()}
         self.method = event.get('httpMethod', 'GET')
-        self.path = event.get('path') or (event.get('requestContext', {}).get('http', {}) or {}).get('path', '/')
+        self.path = request_path(event)
         self.query = event.get('queryStringParameters') or {}
         self.headers = headers
         self.cookies = {}

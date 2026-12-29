@@ -137,6 +137,13 @@ class HttpFlow(unittest.TestCase):
         self.assertEqual(self.get('/hw/nope', 'tok-s')['statusCode'], 404)
         self.assertEqual(self.post('/api/grade', {'hw': 'nope', 'nick': 'good', 'score': 5}, 'tok-s')['statusCode'], 404)
 
+    def test_gateway_v01_event_uses_url_not_spec_route(self):
+        # API Gateway (payload v0.1): path — маршрут из спеки, реальный путь — в url.
+        res = index.handler({'httpMethod': 'GET', 'path': '/{s0}/{s1}', 'url': '/hw/mlp?x=1',
+                             'queryStringParameters': {'x': '1'}, 'headers': {'Cookie': 'defence_token=tok-v'}})
+        self.assertEqual(res['statusCode'], 200)
+        self.assertIn('Вадим', res['body'])
+
     def test_page_and_table(self):
         page = self.get('/hw/mlp', 'tok-v')
         self.assertEqual(page['statusCode'], 200)

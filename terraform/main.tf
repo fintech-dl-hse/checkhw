@@ -289,7 +289,7 @@ resource "yandex_function" "gitlab-grade-hook-tf" {
 resource "yandex_function" "defence-tf" {
     count              = var.defence_secrets == "" || var.gitlab_token_secret == "" ? 0 : 1
     name               = "defence-tf"
-    user_hash          = "v1"
+    user_hash          = "v2"
     description        = "Defence grades page for assistants (token links, YDB)"
     runtime            = "python314"
     entrypoint         = "index.handler"
@@ -316,7 +316,7 @@ resource "yandex_function" "defence-tf" {
 resource "yandex_function" "results-tf" {
     count              = var.gitlab_token_secret == "" ? 0 : 1
     name               = "results-tf"
-    user_hash          = "v1"
+    user_hash          = "v2"
     description        = "Results table for the current flow: autograder runs + defence grades, public"
     runtime            = "python314"
     entrypoint         = "results.handler"

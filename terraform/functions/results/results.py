@@ -26,7 +26,7 @@ import requests
 from datetime import datetime, timezone
 
 from autograder import load_homeworks, load_runs
-from store import final_grade, make_store
+from store import final_grade, make_store, request_path
 import gitlab_roster
 
 COOKIE = 'results_token'
@@ -228,7 +228,7 @@ def _parse(event):
             k, v = part.strip().split('=', 1)
             cookies[k] = v
     query = event.get('queryStringParameters') or {}
-    path = (event.get('path') or '/').rstrip('/') or '/'
+    path = request_path(event)
     return path, query, cookies
 
 

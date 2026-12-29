@@ -237,6 +237,16 @@ def load_assistants():
     return out
 
 
+def request_path(event):
+    """Фактический путь запроса без query string и без хвостового слэша.
+
+    За API Gateway в формате v0.1 (по умолчанию) `path` — это маршрут из спецификации
+    (`/{s0}/{s1}`), а реальный путь лежит в `url`. Прямой вызов функции даёт только `path`.
+    """
+    path = event.get('url') or event.get('path') or '/'
+    return path.split('?', 1)[0].rstrip('/') or '/'
+
+
 _LOCAL_STORE = None
 
 
