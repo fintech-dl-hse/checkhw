@@ -198,6 +198,8 @@ def ack(payload):
     sent, failed = keys('sent'), keys('failed')
     marked = 0
     for item in state['db'].unsent():
+        if item['attempts'] >= MAX_ATTEMPTS:
+            continue
         if (item['nick'], item['id']) in sent:
             state['db'].mark(item, sent=True)
             marked += 1
@@ -208,7 +210,19 @@ def ack(payload):
 
 
 def _json(status, body):
-    return _json(status, body)
+    return {'statusCode': status, 'headers': {'Content-Type': 'application/json; charset=utf-8'},
+            'body': json.dumps(body, ensure_ascii=False)}
+
+
+def handler_bind(event, context=None):
+    """HTTP-вызов бота: {hash, chat_id} → ник студента и привязка чата."""
+    try:
+        payload = json.loads(event.get('body') or '{}')
+    except ValueError:
+        payload = {}
+    if isinstance(payload, dict):
+        payload.update({k: v for k, v in (event.get('queryStringParameters') or {}).items() if v is not None})
+    return _json(*bind(payload))
 
 
 def handler_queue(event=None, context=None):
