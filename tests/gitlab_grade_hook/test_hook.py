@@ -48,6 +48,7 @@ class Parsing(unittest.TestCase):
         self.assertEqual(index.parse_grade('GRADE 85/100\nGRADE 90/100\n'), (90.0, 100.0))
         self.assertEqual(index.parse_grade('ничего нет'), (None, None))
         self.assertEqual(index.parse_grade('GRADE 85 / 100'), (85.0, 100.0))
+        self.assertEqual(index.parse_grade('\x1b[32;1m01O GRADE 85/100\x1b[0;m\n01O done'), (85.0, 100.0))
 
 
 class Flow(unittest.TestCase):

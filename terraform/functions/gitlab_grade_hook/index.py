@@ -26,7 +26,8 @@ from notify import grade_text, make_notifier
 
 STATE = {}
 
-GRADE_RE = re.compile(r'^GRADE\s+(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)', re.M)
+# Не привязано к началу строки: API trace ставит перед текстом секционный префикс вида «01O ».
+GRADE_RE = re.compile(r'\bGRADE\s+(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)')
 PATH_RE = re.compile(r'^(?:.*/)?(\d{4})/([^/]+)/hw-([^/]+)$')
 
 SCHEMA = '''
