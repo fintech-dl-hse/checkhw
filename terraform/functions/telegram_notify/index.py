@@ -1,11 +1,13 @@
 """Telegram уведомления студенту (Yandex Cloud Function).
 
-handler_bind   POST/GET {hash, chat_id} — бот зовёт её, когда студент открыл
-               t.me/<бот>?start=<hash>; hash = HMAC(ник) от общего ключа, студент
-               ищется по ростеру ROSTER, привязка пишется в `telegram_links`
-handler_drain  по таймеру: неотправленные строки `notifications` студентам с
-               привязкой уходят в Telegram; ошибка Telegram — попытка +1 (потолок
-               MAX_ATTEMPTS), без привязки строка ждёт студента
+handler_bind    POST/GET {hash, chat_id} — бот зовёт её, когда студент открыл
+                t.me/<бот>?start=<hash>; hash = HMAC(ник) от общего ключа, студент
+                ищется по ростеру (гости группы в GitLab), привязка пишется в `telegram_links`
+handler_queue  GET — неотправленные строки `notifications` студентам с привязкой,
+                [{nick, id, chat_id, text}]; их разбирает бот курса и шлёт сам:
+                из Yandex Cloud в Telegram хода нет, токен бота облаку не нужен
+handler_ack    POST {sent: [{nick, id}], failed: [{nick, id}]} — что бот доставил;
+                неудача — попытка +1, после MAX_ATTEMPTS строка не выдаётся
 handler_grades GET/POST {chat_id} — оценки и накоп студента, привязанного к этому
                чату (то, что показывает results2027, одним JSON)
 
@@ -22,6 +24,7 @@ import threading
 
 import requests
 
+from gitlab_roster import load_roster
 from notify import SCHEMA as NOTIFY_SCHEMA
 
 STATE = {}
@@ -126,11 +129,13 @@ class YdbDb:
         return rows[0].nick if rows else None
 
 
-def telegram_send(token, chat_id, text):
-    """True — доставлено; False — Telegram отказался, попробуем ещё раз."""
-    r = requests.post(f'https://api.telegram.org/bot{token}/sendMessage',
-                      json={'chat_id': chat_id, 'text': text, 'link_preview_options': {'is_disabled': True}}, timeout=15)
-    return 200 <= r.status_code < 300
+def _roster():
+    """Ростер из GitLab; недоступен — ошибка 503, ссылку всё равно некуда искать."""
+    try:
+        return load_roster()
+    except requests.RequestException as e:
+        print('roster unavailable:', type(e).__name__)
+        return None
 
 
 def _init():
@@ -145,15 +150,14 @@ def _init():
         pool = ydb.QuerySessionPool(driver)
         for statement in filter(None, (SCHEMA + NOTIFY_SCHEMA).split(';')):
             pool.execute_with_retries(statement)
-        configure(YdbDb(pool), json.loads(os.environ.get('ROSTER') or '{}'),
-                  os.environ.get('TELEGRAM_LINK_KEY') or '', os.environ.get('TELEGRAM_BOT_TOKEN') or '')
+        configure(YdbDb(pool), None, os.environ.get('TELEGRAM_LINK_KEY') or '')
     return STATE
 
 
-def configure(db, roster, key, token='', sender=None):
-    """Тесты и локальный запуск: подменить хранилище, ростер, ключ и отправителя."""
+def configure(db, roster, key):
+    """Тесты и локальный запуск: подменить хранилище, ростер и ключ (roster=None → GitLab)."""
     STATE.clear()
-    STATE.update(db=db, roster=roster, key=key, token=token, sender=sender)
+    STATE.update(db=db, roster=roster, key=key)
 
 
 def bind(payload):
@@ -164,52 +168,59 @@ def bind(payload):
     state = _init()
     if not state['key']:
         return 500, {'error': 'TELEGRAM_LINK_KEY не задан'}
-    nick = find_nick(hash_, state['roster'], state['key'])
+    roster = state['roster'] if state['roster'] is not None else _roster()
+    if roster is None:
+        return 503, {'error': 'GitLab недоступен, попробуйте позже'}
+    nick = find_nick(hash_, roster, state['key'])
     if nick is None:
         return 404, {'error': 'ссылка не опознана'}
     state['db'].link(nick, chat_id)
-    return 200, {'nick': nick, 'fio': state['roster'].get(nick, '')}
+    return 200, {'nick': nick, 'fio': roster.get(nick, '')}
 
 
-def drain():
-    """Отправить всё, что можно. Возвращает (отправлено, отложено из-за ошибок, ждёт привязки)."""
+def queue():
+    """Для бота: что можно доставить — неотправленные строки студентов с привязкой."""
     state = _init()
-    sent = failed = waiting = 0
+    items = []
     for item in state['db'].unsent():
         if item['attempts'] >= MAX_ATTEMPTS:
             continue
         chat_id = state['db'].chat_id(item['nick'])
-        if not chat_id:
-            waiting += 1
-            continue
-        try:
-            ok = (state['sender'] or (lambda cid, text: telegram_send(state['token'], cid, text)))(chat_id, item['text'])
-        except requests.RequestException as e:
-            ok, item['error'] = False, type(e).__name__
-        if ok:
+        if chat_id:
+            items.append({'nick': item['nick'], 'id': item['id'], 'chat_id': chat_id, 'text': item['text']})
+    return 200, {'items': items}
+
+
+def ack(payload):
+    """Бот отчитался: sent — доставлено, failed — Telegram отказался (попытка +1)."""
+    state = _init()
+    keys = lambda group: {(str(x.get('nick')), str(x.get('id'))) for x in (payload.get(group) or []) if isinstance(x, dict)}
+    sent, failed = keys('sent'), keys('failed')
+    marked = 0
+    for item in state['db'].unsent():
+        if (item['nick'], item['id']) in sent:
             state['db'].mark(item, sent=True)
-            sent += 1
-        else:
-            state['db'].mark(item, error=item.get('error') or 'Telegram отказался')
-            failed += 1
-    return sent, failed, waiting
+            marked += 1
+        elif (item['nick'], item['id']) in failed:
+            state['db'].mark(item, error='Telegram отказался')
+            marked += 1
+    return 200, {'marked': marked}
 
 
-def handler_bind(event, context=None):
+def _json(status, body):
+    return _json(status, body)
+
+
+def handler_queue(event=None, context=None):
+    return _json(*queue())
+
+
+def handler_ack(event, context=None):
     try:
         payload = json.loads(event.get('body') or '{}')
     except ValueError:
         payload = {}
-    payload.update({k: v for k, v in (event.get('queryStringParameters') or {}).items()})
-    status, body = bind(payload)
-    return {'statusCode': status, 'headers': {'Content-Type': 'application/json; charset=utf-8'},
-            'body': json.dumps(body, ensure_ascii=False)}
-
-
-def handler_drain(event=None, context=None):
-    sent, failed, waiting = drain()
-    return {'statusCode': 200, 'headers': {'Content-Type': 'application/json; charset=utf-8'},
-            'body': json.dumps({'sent': sent, 'failed': failed, 'waiting': waiting})}
+    return _json(*ack(payload))
 
 
 def grades_for(state, chat_id, sources=None):
@@ -221,6 +232,12 @@ def grades_for(state, chat_id, sources=None):
     if nick is None:
         return 404, {'error': 'чат не привязан'}
     from results import build
+
+    if state['roster'] is None:
+        roster = _roster()
+        if roster is None:
+            return 503, {'error': 'GitLab недоступен, попробуйте позже'}
+        state['roster'] = roster
 
     if sources is None:
         from autograder import load_homeworks, load_runs
@@ -245,5 +262,4 @@ def handler_grades(event, context=None):
         status, body = 400, {'error': 'нужен chat_id'}
     else:
         status, body = grades_for(_init(), chat_id, STATE.get('sources'))
-    return {'statusCode': status, 'headers': {'Content-Type': 'application/json; charset=utf-8'},
-            'body': json.dumps(body, ensure_ascii=False)}
+    return _json(status, body)

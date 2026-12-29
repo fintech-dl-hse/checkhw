@@ -1,14 +1,16 @@
-"""Telegram notifications: binding by link hash and draining the queue.
+"""Telegram notifications: binding by link hash, queue for the bot, /grades.
 
     python3 -m unittest tests.telegram_notify.test_notify -v
 """
 
+import json
 import sys
 import unittest
 from pathlib import Path
 
 FUNC = Path(__file__).resolve().parents[2] / 'terraform' / 'functions'
 sys.path.insert(0, str(FUNC / 'telegram_notify'))
+sys.path.insert(0, str(FUNC / 'defence'))  # gitlab_roster, store, autograder — общие модули
 
 import index  # noqa: E402
 from notify import MemoryNotifier  # noqa: E402
@@ -20,8 +22,7 @@ ROSTER = {'ivanov': 'Иванов Иван', 'petrov': 'Петров Пётр'}
 def setup_db():
     db = index.MemoryDb()
     index.STATE.clear()
-    index.configure(db, ROSTER, KEY, token='', sender=lambda cid, text: db.sent.append((cid, text)) or True)
-    db.sent = []
+    index.configure(db, ROSTER, KEY)
     return db
 
 
@@ -59,38 +60,41 @@ class Bind(unittest.TestCase):
         self.assertEqual(self.db.links, {'petrov': '8'})
 
 
-class Drain(unittest.TestCase):
+class Queue(unittest.TestCase):
+    """Облако только выдаёт очередь — доставляет бот курса (в Telegram из облака хода нет)."""
+
     def setUp(self):
         self.db = setup_db()
 
-    def test_waits_for_binding_then_sends(self):
+    def test_waits_for_binding_then_hands_to_bot(self):
         enqueue(self.db, 'ivanov', 'привет')
-        self.assertEqual(index.drain(), (0, 0, 1))
+        self.assertEqual(index.queue(), (200, {'items': []}))
         bind(index.link_hash('ivanov', KEY), '42')
-        self.assertEqual(index.drain(), (1, 0, 0))
-        self.assertEqual(self.db.sent, [('42', 'привет')])
-        self.assertEqual(index.drain(), (0, 0, 0))   # already sent
+        items = index.queue()[1]['items']
+        self.assertEqual([(i['chat_id'], i['text']) for i in items], [('42', 'привет')])
+        self.assertEqual(index.ack({'sent': [{'nick': 'ivanov', 'id': items[0]['id']}]}), (200, {'marked': 1}))
+        self.assertEqual(index.queue(), (200, {'items': []}))   # already sent
 
-    def test_telegram_failure_retries_until_cap(self):
+    def test_failed_delivery_counts_attempt_until_cap(self):
         bind(index.link_hash('ivanov', KEY), '42')
         enqueue(self.db, 'ivanov', 'привет')
-        index.STATE['sender'] = lambda cid, text: False
+        item = index.queue()[1]['items'][0]
+        key = {'nick': 'ivanov', 'id': item['id']}
         for _ in range(index.MAX_ATTEMPTS + 2):
-            index.drain()
+            index.ack({'failed': [key]})
         self.assertEqual(self.db.pending[0]['attempts'], index.MAX_ATTEMPTS)
         self.assertEqual(self.db.pending[0]['last_error'], 'Telegram отказался')
-        self.assertEqual(self.db.sent, [])
+        self.assertEqual(index.queue(), (200, {'items': []}))
 
-    def test_network_error_counts_as_failure(self):
-        import requests
+    def test_handlers(self):
         bind(index.link_hash('ivanov', KEY), '42')
-
-        def boom(cid, text):
-            raise requests.ConnectionError('down')
-        index.STATE['sender'] = boom
         enqueue(self.db, 'ivanov', 'привет')
-        self.assertEqual(index.drain(), (0, 1, 0))
-        self.assertEqual(self.db.pending[0]['last_error'], 'ConnectionError')
+        res = index.handler_queue()
+        self.assertEqual(res['statusCode'], 200)
+        self.assertEqual(json.loads(res['body'])['items'][0]['text'], 'привет')
+        res = index.handler_ack({'httpMethod': 'POST', 'body': 'not json'})
+        self.assertEqual(res['statusCode'], 200)
+        self.assertEqual(index.handler_ack({'httpMethod': 'POST', 'body': '{}'})['statusCode'], 200)
 
 
 class Grades(unittest.TestCase):

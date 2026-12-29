@@ -31,7 +31,8 @@ autograder.py   прогоны автогрейдера → допуск (A₀) 
 ```
 ASSISTANT_TOKENS  {"<токен>": {"name": "Вадим", "telegram": "@afterkernel"}}
 HOMEWORKS         [{"id": "hw-mlp", "deadline": "2027-01-25T23:59:59", "max_points": 100}]
-ROSTER            {"<ник>": "ФИО"} — необязательно; кто есть в списке, попадает в таблицу и без прогонов
+GITLAB_TOKEN      токен с правом читать участников dl-ftiad — студенты и имена берутся из гостей группы (gitlab_roster.py)
+ROSTER            {"<ник>": "ФИО"} — только локально/в тестах, вместо GitLab
 YDB_ENDPOINT, YDB_DATABASE   как у функции оценок
 DEFENCE_LOCAL=1               хранилище в памяти, прогоны не читаются из YDB
 ```
@@ -50,5 +51,4 @@ python3 -m unittest tests.defence.test_defence
 таблица результатов для студентов — отдельная функция `functions/results2027` (тот же
 `store.final_grade`, локально — `/results` в `scripts/defence_local.py`).
 Каждая сохранённая оценка защиты попадает в очередь `notifications` (`notify.py`, общий с
-`gitlab_grade_hook` и `telegram_notify`); разбирает её таймерная функция `telegram-drain-tf`.
-Не сделано: деплой (нет доступа к Яндексу).
+`gitlab_grade_hook` и `telegram_notify`); очередь отдаёт `telegram-drain-tf`, доставляет бот курса.

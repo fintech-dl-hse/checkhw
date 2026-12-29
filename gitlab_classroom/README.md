@@ -104,7 +104,8 @@ pipeline_id, sha, status}`. Функция сама достаёт из GitLab �
   отмашки; `roster` без `--apply` показывает план.
 - Не сделано (ждёт доступа к Яндексу): раннер с тегом `course-cpu`, функция
   `gitlab_grade_hook` и её `read_api`-токен в Lockbox, `GRADE_HOOK_URL`.
-- Уведомления (28.12.2026, ждёт доступа к Яндексу): `welcome`, функция
-  `telegram_notify` (привязка по hash + разбор очереди `notifications` по таймеру),
-  команда бота `/start <hash>` в assistant_bot; нужно `welcome --all --apply`
-  и секрет Vault с `TELEGRAM_BOT_TOKEN` бота курса и `TELEGRAM_LINK_KEY`.
+- Уведомления: `welcome`, функция `telegram_notify` (привязка по hash + очередь
+  `notifications`), команды бота `/start <hash>` и `/grades`. Облако только складывает
+  уведомления в очередь, доставляет бот курса (в Telegram из Yandex Cloud хода нет):
+  в облаке нужен лишь секрет с `TELEGRAM_LINK_KEY`. Ростер не хранится — студенты и имена
+  это гости группы `dl-ftiad` в GitLab (`gitlab_roster.py`, токен — секрет `GITLAB_TOKEN`).

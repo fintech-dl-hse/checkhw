@@ -14,25 +14,32 @@ Named results.py, not index.py: locally it shares a process with the defence
 page's index.py (scripts/defence_local.py serves both).
 
 Sources: `gitlab_grade_events` (autograder runs, filled by the grade hook)
-and `defence_grades` (defence scores). Names come from the ROSTER env var,
-the same one the defence page uses.
+and `defence_grades` (defence scores). Names come from GitLab (guests of the
+course group), see gitlab_roster.py.
 """
 
 import html
 import json
 import os
+
+import requests
 from datetime import datetime, timezone
 
 from autograder import load_homeworks, load_runs
 from store import final_grade, make_store
+import gitlab_roster
 
 COOKIE = 'results_token'
 _state = None
 
 
 def load_roster():
-    raw = (os.environ.get('ROSTER') or '').strip()
-    return {str(k): str(v) for k, v in json.loads(raw).items()} if raw else {}
+    """Ник -> имя; из GitLab (гости dl-ftiad). Без GitLab — только ники."""
+    try:
+        return gitlab_roster.load_roster()
+    except requests.RequestException as e:
+        print('roster unavailable:', type(e).__name__)
+        return {}
 
 
 def _init():

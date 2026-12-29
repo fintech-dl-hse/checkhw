@@ -6,8 +6,8 @@ zip-functions:
 	(rm functions/letters.zip || true)  && zip -r -x "*__pycache__*" -j functions/letters.zip functions/letters
 	(rm functions/gitlab_grade_hook.zip || true)  && zip -r -x "*__pycache__*" -j functions/gitlab_grade_hook.zip functions/gitlab_grade_hook functions/telegram_notify/notify.py
 	(rm functions/defence.zip || true)  && zip -r -x "*__pycache__*" -j functions/defence.zip functions/defence functions/telegram_notify/notify.py
-	(rm functions/results2027.zip || true)  && zip -r -x "*__pycache__*" -j functions/results2027.zip functions/results2027 functions/defence/store.py functions/defence/autograder.py
-	(rm functions/telegram_notify.zip || true)  && zip -r -x "*__pycache__*" -j functions/telegram_notify.zip functions/telegram_notify functions/results2027/results.py functions/defence/store.py functions/defence/autograder.py
+	(rm functions/results2027.zip || true)  && zip -r -x "*__pycache__*" -j functions/results2027.zip functions/results2027 functions/defence/store.py functions/defence/autograder.py functions/defence/gitlab_roster.py
+	(rm functions/telegram_notify.zip || true)  && zip -r -x "*__pycache__*" -j functions/telegram_notify.zip functions/telegram_notify functions/results2027/results.py functions/defence/store.py functions/defence/autograder.py functions/defence/gitlab_roster.py
 
 validate: zip-functions
 	terraform validate

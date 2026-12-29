@@ -14,7 +14,10 @@ import base64
 import json
 import os
 
+import requests
+
 from autograder import load_homeworks, load_runs
+import gitlab_roster
 from notify import defence_text, make_notifier
 from page import error_page, page
 from store import Conflict, ValidationError, final_grade, load_assistants, make_store, score_ceiling, validate_grade
@@ -25,9 +28,12 @@ _state = None
 
 
 def load_roster():
-    """Optional nick -> full name, from the `ROSTER` env var as JSON."""
-    raw = (os.environ.get('ROSTER') or '').strip()
-    return {str(k): str(v) for k, v in json.loads(raw).items()} if raw else {}
+    """Ник -> имя; из GitLab (гости dl-ftiad), локально — из ROSTER. Без GitLab — только ники."""
+    try:
+        return gitlab_roster.load_roster()
+    except requests.RequestException as e:
+        print('roster unavailable:', type(e).__name__)
+        return {}
 
 
 def _init():

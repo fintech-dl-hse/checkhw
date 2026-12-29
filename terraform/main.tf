@@ -218,7 +218,7 @@ resource "yandex_function" "check-letters-tf" {
 # Функции включаются, только когда указаны id секретов Vault (переменные terraform):
 # иначе `apply` падает на несуществующем секрете и тянет за собой остальное.
 # Значения переменных — в terraform.tfvars (id секретов секретами не являются);
-# сами ключи и ростер студентов — только в Lockbox, в репозиторий не попадают.
+# сами ключи — только в Lockbox, в репозиторий не попадают.
 
 # Актуальная версия секрета берётся сама, чтобы не вписывать id версии руками.
 # Считывание секрета — только когда id задан (иначе ресурса нет).
@@ -250,7 +250,7 @@ variable "gitlab_token_secret" {
 
 variable "defence_secrets" {
     type    = string
-    default = ""   # id секрета Vault с ключами ASSISTANT_TOKENS и ROSTER ({"<ник>": "ФИО"})
+    default = ""   # id секрета Vault с ключом ASSISTANT_TOKENS
 }
 
 resource "yandex_function" "gitlab-grade-hook-tf" {
@@ -280,7 +280,7 @@ resource "yandex_function" "gitlab-grade-hook-tf" {
 }
 
 resource "yandex_function" "defence-tf" {
-    count              = var.defence_secrets == "" ? 0 : 1
+    count              = var.defence_secrets == "" || var.gitlab_token_secret == "" ? 0 : 1
     name               = "defence-tf"
     user_hash          = "v1"
     description        = "Defence grades page for assistants (token links, YDB)"
@@ -301,19 +301,19 @@ resource "yandex_function" "defence-tf" {
         environment_variable = "ASSISTANT_TOKENS"
     }
     secrets {
-        id                   = var.defence_secrets
-        version_id           = local.defence_version
-        key                  = "ROSTER"
-        environment_variable = "ROSTER"
+        id                   = var.gitlab_token_secret
+        version_id           = local.gitlab_version
+        key                  = "GITLAB_TOKEN"
+        environment_variable = "GITLAB_TOKEN"
     }
     content {
         zip_filename = "functions/defence.zip"
     }
 }
 
-# Публичная таблица результатов: имена студентов — из того же секрета, что у страницы защит.
+# Публичная таблица результатов: студенты и имена — гости группы в GitLab (gitlab_roster.py).
 resource "yandex_function" "results2027-tf" {
-    count              = var.defence_secrets == "" ? 0 : 1
+    count              = var.gitlab_token_secret == "" ? 0 : 1
     name               = "results2027-tf"
     user_hash          = "v1"
     description        = "Results table for the 2027 flow: autograder runs + defence grades, public"
@@ -328,10 +328,10 @@ resource "yandex_function" "results2027-tf" {
         HOMEWORKS    = "[]"   # same list as defence-tf
     }
     secrets {
-        id                   = var.defence_secrets
-        version_id           = local.defence_version
-        key                  = "ROSTER"
-        environment_variable = "ROSTER"
+        id                   = var.gitlab_token_secret
+        version_id           = local.gitlab_version
+        key                  = "GITLAB_TOKEN"
+        environment_variable = "GITLAB_TOKEN"
     }
     content {
         zip_filename = "functions/results2027.zip"
@@ -340,13 +340,13 @@ resource "yandex_function" "results2027-tf" {
 
 variable "telegram_secrets" {
     type    = string
-    default = ""   # id секрета Vault с ключами TELEGRAM_BOT_TOKEN (бот курса) и TELEGRAM_LINK_KEY
+    default = ""   # id секрета Vault с ключом TELEGRAM_LINK_KEY
 }
 
 # Привязка Telegram: бот зовёт её, когда студент открыл t.me/<бот>?start=<hash>.
 # Хеш — сам пропуск, токен бота этой функции не нужен.
 resource "yandex_function" "telegram-bind-tf" {
-    count              = var.telegram_secrets == "" || var.defence_secrets == "" ? 0 : 1
+    count              = var.telegram_secrets == "" || var.gitlab_token_secret == "" ? 0 : 1
     name               = "telegram-bind-tf"
     user_hash          = "v1"
     description        = "Bind a Telegram chat to a student by the link hash (called by the course bot)"
@@ -360,10 +360,10 @@ resource "yandex_function" "telegram-bind-tf" {
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
     }
     secrets {
-        id                   = var.defence_secrets
-        version_id           = local.defence_version
-        key                  = "ROSTER"
-        environment_variable = "ROSTER"
+        id                   = var.gitlab_token_secret
+        version_id           = local.gitlab_version
+        key                  = "GITLAB_TOKEN"
+        environment_variable = "GITLAB_TOKEN"
     }
     secrets {
         id                   = var.telegram_secrets
@@ -376,47 +376,30 @@ resource "yandex_function" "telegram-bind-tf" {
     }
 }
 
-# Разбор очереди уведомлений: каждую минуту, с токеном бота.
+# Очередь уведомлений для бота курса: он опрашивает её и доставляет сам —
+# в Telegram из Yandex Cloud хода нет, токен бота облаку не нужен.
 resource "yandex_function" "telegram-drain-tf" {
     count              = var.telegram_secrets == "" ? 0 : 1
     name               = "telegram-drain-tf"
     user_hash          = "v1"
-    description        = "Send queued notifications to bound Telegram chats (timer)"
+    description        = "Notification queue for the course bot: handler_queue lists, handler_ack marks delivered"
     runtime            = "python314"
-    entrypoint         = "index.handler_drain"
+    entrypoint         = "index.handler_queue"
     memory             = "128"
-    execution_timeout  = "60"
+    execution_timeout  = "30"
     service_account_id = "ajeg6pgmfcbnqvosbefc"
     environment = {
         YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
-    }
-    secrets {
-        id                   = var.telegram_secrets
-        version_id           = local.telegram_version
-        key                  = "TELEGRAM_BOT_TOKEN"
-        environment_variable = "TELEGRAM_BOT_TOKEN"
     }
     content {
         zip_filename = "functions/telegram_notify.zip"
     }
 }
 
-resource "yandex_function_trigger" "telegram-drain-timer" {
-    count           = var.telegram_secrets == "" ? 0 : 1
-    name            = "telegram-drain-timer"
-    description     = "Drain the notification queue every minute"
-    function {
-        id = yandex_function.telegram-drain-tf[0].id
-    }
-    timer {
-        cron_expression = "* * * * *"
-    }
-}
-
 # /grades бота: оценки и накоп студента по chat_id (та же математика, что results2027).
 resource "yandex_function" "telegram-grades-tf" {
-    count              = var.telegram_secrets == "" || var.defence_secrets == "" ? 0 : 1
+    count              = var.telegram_secrets == "" || var.gitlab_token_secret == "" ? 0 : 1
     name               = "telegram-grades-tf"
     user_hash          = "v1"
     description        = "Student's grades and total for the bound Telegram chat (called by the course bot)"
@@ -431,10 +414,10 @@ resource "yandex_function" "telegram-grades-tf" {
         HOMEWORKS    = "[]"   # same list as defence-tf
     }
     secrets {
-        id                   = var.defence_secrets
-        version_id           = local.defence_version
-        key                  = "ROSTER"
-        environment_variable = "ROSTER"
+        id                   = var.gitlab_token_secret
+        version_id           = local.gitlab_version
+        key                  = "GITLAB_TOKEN"
+        environment_variable = "GITLAB_TOKEN"
     }
     secrets {
         id                   = var.telegram_secrets
