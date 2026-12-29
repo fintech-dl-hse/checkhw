@@ -27,8 +27,8 @@ import requests
 from notify import grade_text, make_notifier
 
 STATE = {}
-TRACE_POLLS = 8          # сколько раз перечитать лог, пока раннер не отдаст GRADE
-TRACE_POLL_SECONDS = 3
+JOB_POLLS = 40           # сколько раз спросить GitLab, жив ли ещё джоб после after_script
+JOB_POLL_SECONDS = 3
 
 # Не привязано к началу строки: API trace ставит перед текстом секционный префикс вида «01O ».
 GRADE_RE = re.compile(r'\bGRADE\s+(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)')
@@ -189,23 +189,23 @@ def collect(payload, gitlab):
     _, nick, hw = parse_path(payload['CI_PROJECT_PATH'])
     job_id = str(payload['CI_JOB_ID'])
     job = gitlab.job(payload['CI_PROJECT_PATH'], job_id)
+    # Хук зовёт after_script самого джоба: джоб ещё жив, и GitLab отдаёт лог незавершённого джоба
+    # без последней секции — строки GRADE там нет. Джоб кончается через секунды после after_script,
+    # поэтому ждём его финального статуса и читаем уже полный лог; не дождались — судим по
+    # статусу фазы script (CI_JOB_STATUS) и тому, что в логе есть.
     status, finished = job.get('status') or '', job.get('finished_at')
+    script_status = (payload.get('CI_JOB_STATUS') or '').strip()
+    for _ in range(JOB_POLLS if status == 'running' else 0):
+        time.sleep(JOB_POLL_SECONDS)
+        job = gitlab.job(payload['CI_PROJECT_PATH'], job_id)
+        status, finished = job.get('status') or '', job.get('finished_at')
+        if status != 'running':
+            break
     if status == 'running':
-        # Хук зовёт after_script самого джоба: джоб ещё жив, а GRADE уже напечатан. Статус
-        # фазы script GitLab передаёт в CI_JOB_STATUS — по нему и судим, время — сейчас.
-        status = payload.get('CI_JOB_STATUS') or ''
-        finished = None
+        status, finished = script_status, None
     if status not in ('success', 'failed'):
         raise HookError(f'джоб в статусе {status!r}, оценки нет')
-    trace = lambda: gitlab.trace(payload['CI_PROJECT_PATH'], job_id)
-    score, maximum = parse_grade(trace())
-    if status == 'success':
-        # Раннер отдаёт лог GitLab-у кусками: в момент after_script строки GRADE там может ещё не быть.
-        for _ in range(TRACE_POLLS):
-            if score is not None:
-                break
-            time.sleep(TRACE_POLL_SECONDS)
-            score, maximum = parse_grade(trace())
+    score, maximum = parse_grade(gitlab.trace(payload['CI_PROJECT_PATH'], job_id))
     return {
         'hw': hw, 'nick': nick, 'job_id': job_id,
         'project_path': payload['CI_PROJECT_PATH'],

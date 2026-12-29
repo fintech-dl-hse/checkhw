@@ -55,8 +55,13 @@ class Flow(unittest.TestCase):
     def setUp(self):
         index.STATE.clear()
         index._init()   # memory log + memory notifier
+        self.poll = (index.JOB_POLLS, index.JOB_POLL_SECONDS)
+        index.JOB_POLL_SECONDS = 0   # ожидание финального статуса джоба в тестах не ждём
         self.job = {'status': 'success', 'finished_at': '2027-01-20T10:00:00.000Z', 'pipeline': {'id': 7},
                     'commit': {'id': 'abc'}}
+
+    def tearDown(self):
+        index.JOB_POLLS, index.JOB_POLL_SECONDS = self.poll
 
     def test_success_is_stored(self):
         index.set_gitlab(FakeGitLab(self.job, 'GRADE 80/100\n'))
@@ -100,26 +105,47 @@ class Flow(unittest.TestCase):
         self.assertEqual((row['score'], row['job_status']), (70.0, 'success'))
         self.assertTrue(row['completed_at'])
 
-    def test_running_job_grade_arrives_late(self):
-        # Раннер отдаёт лог кусками: первый запрос без GRADE, перечитывание находит строку.
+    def test_running_job_grade_arrives_after_job_ends(self):
+        # Хук из after_script: джоб ещё running, GitLab отдаёт лог без последней секции.
+        # Функция ждёт финального статуса и только тогда читает GRADE.
         index.STATE.clear()
         index._init()
         self.job['status'] = 'running'
         self.job.pop('finished_at')
 
         class Late(FakeGitLab):
+            def job(self, project_path, job_id):
+                self.calls.append(('job', project_path, job_id))
+                if len([c for c in self.calls if c[0] == 'job']) < 3:
+                    return {'status': 'running'}
+                return {'status': 'success', 'finished_at': '2027-01-20T10:00:30.000Z'}
+
             def trace(self, project_path, job_id):
                 self.calls.append(('trace', project_path, job_id))
-                return 'nothing yet' if len(self.calls) < 3 else '01O GRADE 70/100\n'
+                return '01O GRADE 70/100\n'
 
         index.set_gitlab(Late(self.job, ''))
-        index.TRACE_POLL_SECONDS, old = 0, index.TRACE_POLL_SECONDS
-        try:
-            res = call({'CI_PROJECT_PATH': 'dl-ftiad/2027/ivanov/hw-mlp', 'CI_JOB_ID': '47', 'CI_JOB_STATUS': 'success'})
-        finally:
-            index.TRACE_POLL_SECONDS = old
+        res = call({'CI_PROJECT_PATH': 'dl-ftiad/2027/ivanov/hw-mlp', 'CI_JOB_ID': '47', 'CI_JOB_STATUS': 'success'})
         self.assertEqual(res['statusCode'], 200)
-        self.assertEqual(index.STATE['log'].rows[('mlp', 'ivanov', '47')]['score'], 70.0)
+        row = index.STATE['log'].rows[('mlp', 'ivanov', '47')]
+        self.assertEqual((row['score'], row['job_status'], row['completed_at']), (70.0, 'success', '2027-01-20T10:00:30.000Z'))
+
+    def test_job_never_ends_falls_back_to_script_status(self):
+        index.STATE.clear()
+        index._init()
+        self.job['status'] = 'running'
+        self.job.pop('finished_at')
+
+        class Never(FakeGitLab):
+            def job(self, project_path, job_id):
+                return {'status': 'running'}
+
+        index.set_gitlab(Never(self.job, 'GRADE 70/100\n'))
+        index.JOB_POLLS = 2
+        res = call({'CI_PROJECT_PATH': 'dl-ftiad/2027/ivanov/hw-mlp', 'CI_JOB_ID': '48', 'CI_JOB_STATUS': 'failed'})
+        self.assertEqual(res['statusCode'], 200)
+        row = index.STATE['log'].rows[('mlp', 'ivanov', '48')]
+        self.assertEqual((row['score'], row['job_status']), (70.0, 'failed'))
 
     def test_running_job_without_script_status_is_refused(self):
         self.job['status'] = 'running'
