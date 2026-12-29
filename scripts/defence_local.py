@@ -157,7 +157,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == '__main__':
     configure()
     import index  # the handler resolves it as a module global
-    sys.path.insert(0, str(ROOT / 'terraform' / 'functions' / 'results2027'))
+    sys.path.insert(0, str(ROOT / 'terraform' / 'functions' / 'results'))
     import results
     seed(index._init()['store'])
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8765

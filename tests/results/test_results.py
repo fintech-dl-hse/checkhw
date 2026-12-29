@@ -1,6 +1,6 @@
 """Results page for the 2027 flow: what counts as the final score and the total.
 
-    python3 -m unittest tests.results2027.test_results -v
+    python3 -m unittest tests.results.test_results -v
 """
 
 import sys
@@ -11,7 +11,7 @@ from pathlib import Path
 FUNC = Path(__file__).resolve().parents[2] / 'terraform' / 'functions'
 sys.path.insert(0, str(FUNC / 'telegram_notify'))   # notify.py едет в этом zip
 sys.path.insert(0, str(FUNC / 'defence'))
-sys.path.insert(0, str(FUNC / 'results2027'))
+sys.path.insert(0, str(FUNC / 'results'))
 
 import results as index  # noqa: E402
 from autograder import MemoryRuns  # noqa: E402

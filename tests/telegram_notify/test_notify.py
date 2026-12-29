@@ -98,12 +98,12 @@ class Queue(unittest.TestCase):
 
 
 class Grades(unittest.TestCase):
-    """/grades: тот же расчёт, что results2027, для чата студента."""
+    """/grades: тот же расчёт, что results, для чата студента."""
 
     def setUp(self):
         self.db = setup_db()
         sys.path.insert(0, str(FUNC / 'defence'))
-        sys.path.insert(0, str(FUNC / 'results2027'))
+        sys.path.insert(0, str(FUNC / 'results'))
         from datetime import datetime, timezone
         from autograder import MemoryRuns
         from store import MemoryStore

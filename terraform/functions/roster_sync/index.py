@@ -7,7 +7,7 @@
         https://functions.yandexcloud.net/<id roster-sync-tf>
     → {"synced": 63}
 
-Функции results2027, defence и telegram_notify читают таблицу и в GitLab не ходят.
+Функции results, defence и telegram_notify читают таблицу и в GitLab не ходят.
 """
 
 import json

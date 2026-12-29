@@ -313,11 +313,11 @@ resource "yandex_function" "defence-tf" {
 }
 
 # Публичная таблица результатов: студенты и имена — таблица roster в YDB (снимок гостей GitLab).
-resource "yandex_function" "results2027-tf" {
+resource "yandex_function" "results-tf" {
     count              = var.gitlab_token_secret == "" ? 0 : 1
-    name               = "results2027-tf"
+    name               = "results-tf"
     user_hash          = "v1"
-    description        = "Results table for the 2027 flow: autograder runs + defence grades, public"
+    description        = "Results table for the current flow: autograder runs + defence grades, public"
     runtime            = "python314"
     entrypoint         = "results.handler"
     memory             = "128"
@@ -329,7 +329,7 @@ resource "yandex_function" "results2027-tf" {
         HOMEWORKS    = local.homeworks
     }
     content {
-        zip_filename = "functions/results2027.zip"
+        zip_filename = "functions/results.zip"
     }
 }
 
@@ -407,7 +407,7 @@ resource "yandex_function" "telegram-ack-tf" {
     }
 }
 
-# /grades бота: оценки и накоп студента по chat_id (та же математика, что results2027).
+# /grades бота: оценки и накоп студента по chat_id (та же математика, что results).
 resource "yandex_function" "telegram-grades-tf" {
     count              = var.telegram_secrets == "" || var.gitlab_token_secret == "" ? 0 : 1
     name               = "telegram-grades-tf"
@@ -464,13 +464,13 @@ resource "yandex_function" "roster-sync-tf" {
 }
 
 # Публичный HTTP-доступ: боту курса, GitLab CI и ссылкам студентов в облаке нечем
-# подписать запрос, функции 2027 вызываются анонимно (авторизация — внутри, по токенам
+# подписать запрос, эти функции вызываются анонимно (авторизация — внутри, по токенам
 # и хэшам ссылок). Старые функции открыты руками в консоли — при случае перенести сюда.
-resource "yandex_function_iam_binding" "public-2027" {
+resource "yandex_function_iam_binding" "public-anon" {
     for_each = {
         gitlab-grade-hook = yandex_function.gitlab-grade-hook-tf[0]
         defence            = yandex_function.defence-tf[0]
-        results2027        = yandex_function.results2027-tf[0]
+        results            = yandex_function.results-tf[0]
         telegram-bind      = yandex_function.telegram-bind-tf[0]
         telegram-drain     = yandex_function.telegram-drain-tf[0]
         telegram-ack       = yandex_function.telegram-ack-tf[0]
@@ -482,19 +482,45 @@ resource "yandex_function_iam_binding" "public-2027" {
     members     = ["system:allUsers"]
 }
 
-# Человеческие страницы — через API Gateway: у шлюза свой хост <id>.apigw.yandexcloud.net,
-# и пути доходят до функции как есть (прямой URL функции схлопывает их в "/"). Один шлюз на
+# Человеческие страницы — через API Gateway: у шлюза свой служебный домен вида
+# <id>.<10 символов>.apigw.yandexcloud.net (смотреть в консоли), и пути доходят до функции как есть (прямой URL функции схлопывает их в "/"). Один шлюз на
 # функцию, чтобы абсолютные ссылки и fetch('/api/...') в страницах работали без правок.
-resource "yandex_api_gateway" "pages-2027" {
+resource "yandex_api_gateway" "pages" {
     for_each = {
-        defence     = { fn = yandex_function.defence-tf[0],     title = "defence-2027" }
-        results2027 = { fn = yandex_function.results2027-tf[0], title = "results-2027" }
+        defence = { fn = yandex_function.defence-tf[0], title = "defence" }
+        results = { fn = yandex_function.results-tf[0], title = "results" }
     }
     name        = "course-${each.key}-gw"
-    description = "Course 2027: ${each.key} page -> function ${each.value.fn.name}"
+    description = "Course: ${each.key} page -> function ${each.value.fn.name}"
     spec = templatefile("${path.module}/gateways/function_proxy.yaml.tpl", {
         title              = each.value.title
         function_id        = each.value.fn.id
         service_account_id = "aje2vrnb5es84q89kblm"
     })
+}
+
+# Переименования без пересоздания: id функций, шлюзов и их домены не меняются.
+moved {
+    from = yandex_function.results2027-tf
+    to   = yandex_function.results-tf
+}
+
+moved {
+    from = yandex_function_iam_binding.public-2027
+    to   = yandex_function_iam_binding.public-anon
+}
+
+moved {
+    from = yandex_function_iam_binding.public-anon["results2027"]
+    to   = yandex_function_iam_binding.public-anon["results"]
+}
+
+moved {
+    from = yandex_api_gateway.pages-2027
+    to   = yandex_api_gateway.pages
+}
+
+moved {
+    from = yandex_api_gateway.pages["results2027"]
+    to   = yandex_api_gateway.pages["results"]
 }

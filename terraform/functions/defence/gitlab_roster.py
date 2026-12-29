@@ -5,7 +5,7 @@
 Функции не ходят в GitLab на каждый холодный старт: список один раз снимается
 в таблицу `roster` в YDB (`replace_roster`, функция roster-sync-tf, вызывается
 руками перед стартом курса и когда появляются поздние студенты), а читают
-`read_roster`. Попадает в zip функций results2027, telegram_notify, defence и
+`read_roster`. Попадает в zip функций results, telegram_notify, defence и
 roster_sync.
 
 Переменные окружения:
