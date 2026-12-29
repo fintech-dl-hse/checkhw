@@ -91,27 +91,22 @@ CI_PIPELINE_ID, CI_COMMIT_SHA, CI_JOB_STATUS}` — оценка в запрос�
 
 ## Раннер
 
-Групповой, тег `course-cpu` (регистрация — при появлении доступа к Яндексу).
-Окружение раннера: `nbformat`, `nbclient`, `ipykernel`, `requests`, библиотеки
-домашки; путь к Python — `python` в `homeworks/<имя>.json` (по умолчанию conda
-`jupyter-actions`, как у GitHub-раннера). Shared-раннеров на git.cs.hse.ru нет.
+Групповой, тег `course-cpu`: VM Яндекс Облака `153.51.180.182` (compute-vm-8-16),
+shell-раннер `gitlab-runner` 19.7, `concurrent = 1` (каталог `/tmp/hw-src` общий).
+Ставится ролью `course-gitlab-runner` репозитория `mrsndmn/infra` — руками на
+машине ничего менять не надо. Окружение проверок — conda `jupyter-actions`
+(`/data/bin/miniconda3/envs/jupyter-actions/bin/python`), закреплённое спеком
+в роли; путь к Python — `python` в `homeworks/<имя>.json`. Shared-раннеров на
+git.cs.hse.ru нет.
 
 ## Статус
 
-- Сделано (21.12.2026): студенты — Guest в `dl-ftiad`, проекты создают только
-  Maintainer+; `dl-ftiad/hw/hw-mlp` собран из шаблона GitHub; тестовому студенту
-  выдан https://git.cs.hse.ru/dl-ftiad/2027/dtarasov/hw-mlp (файлы = эталон,
-  `main` защищён, job token разрешён, стуб проходит линт). Пайплайн ждёт раннера.
-- `roster --apply` на всех 63 студентов и `release --all` — не запускались, ждут
-  отмашки; `roster` без `--apply` показывает план.
-- Не сделано (ждёт доступа к Яндексу): раннер с тегом `course-cpu`, функция
-  `gitlab_grade_hook` и её `read_api`-токен в Lockbox, `GRADE_HOOK_URL`.
-- Уведомления: `welcome`, функция `telegram_notify` (привязка по hash + очередь
-  `notifications`), команды бота `/start <hash>` и `/grades`. Облако только складывает
-  уведомления в очередь, доставляет бот курса (в Telegram из Yandex Cloud хода нет):
-  в облаке нужен лишь секрет с `TELEGRAM_LINK_KEY`. Студенты и имена — гости группы
-  `dl-ftiad` в GitLab; отдельного списка нет. Один раз перед стартом курса (и когда
-  появились поздние студенты, после `welcome --all --apply`) список снимается в таблицу
-  `roster` в YDB — функция `roster-sync-tf`, руками, без таймера:
-  `curl -X POST -H "X-Gitlab-Token: $FINTECH_DL_COURSE_GITLAB_OWNER_TOKEN" https://functions.yandexcloud.net/<id>`
-  → `{"synced": 63}`. Функции читают таблицу и в GitLab не ходят.
+- Сделано (29.12.2026): ростер 63 + dtarasov в YDB; `welcome --all --apply`;
+  раннер `course-cpu` на VM Яндекс Облака; функция `gitlab_grade_hook`
+  (`GRADE_HOOK_URL` — групповая CI-переменная), webhook джобов студенческих
+  проектов ставит `release` (`--hook-url`, по умолчанию `$GRADE_HOOK_URL`);
+  уведомления: `telegram_notify` (bind / queue / ack / grades), бот доставляет.
+- Проверено на тестовом студенте `dtarasov/hw-mlp`: push → джоб на `course-cpu` →
+  `GRADE 0/100` → webhook → строка в `gitlab_grade_events` → уведомление в Telegram.
+- Ждёт решения: `HOMEWORKS` для defence/results (дедлайны домашних работ).
+
