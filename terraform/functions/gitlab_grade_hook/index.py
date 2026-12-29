@@ -119,6 +119,12 @@ class YdbLog:
         return max(scores) if scores else None
 
     def write(self, row):
+        import ydb  # лениво: тесты идут без драйвера
+
+        def opt_double(value):
+            # None для Optional<Double> драйвер сам не типизирует — нужна явная пара (значение, тип)
+            return (value, ydb.OptionalType(ydb.PrimitiveType.Double)) if value is None else value
+
         self.pool.execute_with_retries('''
             DECLARE $hw as UTF8;
             DECLARE $nick as UTF8;
@@ -137,7 +143,8 @@ class YdbLog:
                     $score, $max_score, $completed_at, CurrentUtcDatetime());
         ''', {'$hw': row['hw'], '$nick': row['nick'], '$job_id': row['job_id'], '$project_path': row['project_path'],
               '$pipeline_id': row['pipeline_id'], '$commit_sha': row['commit_sha'], '$job_status': row['job_status'],
-              '$score': row['score'], '$max_score': row['max_score'], '$completed_at': row['completed_at']})
+              '$score': opt_double(row['score']), '$max_score': opt_double(row['max_score']),
+              '$completed_at': row['completed_at']})
 
 
 def make_log():
@@ -159,7 +166,6 @@ def _init():
     if 'log' not in STATE:
         STATE['log'] = make_log()
         STATE['notifier'] = make_notifier('GITLAB_HOOK_LOCAL', pool=getattr(STATE['log'], 'pool', None))
-        STATE['log'] = make_log()
         STATE['gitlab'] = STATE.get('gitlab') or GitLab(os.getenv('GITLAB_URL', 'https://git.cs.hse.ru'),
                                                         os.getenv('GITLAB_TOKEN', ''))
     return STATE
