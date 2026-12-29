@@ -9,6 +9,8 @@ the `GRADE X/Y` line in its log and stores the run in YDB:
         score, max_score (NULL when the job produced no grade),
         completed_at (ISO, UTC), logged_at
 
+The same URL is the job webhook of the group `dl-ftiad/2027` (object_kind = job): that
+call arrives after the job is over and is what normally stores the grade.
 The request proves nothing by itself, so no secret is needed on the way in;
 the GitLab token (`GITLAB_TOKEN`) is only used to read the job back.
 Locally (`GITLAB_HOOK_LOCAL=1`) the rows stay in memory and GitLab is whatever
@@ -19,7 +21,6 @@ import json
 import os
 import re
 import threading
-import time
 from datetime import datetime, timezone
 
 import requests
@@ -27,8 +28,6 @@ import requests
 from notify import grade_text, make_notifier
 
 STATE = {}
-JOB_POLLS = 40           # сколько раз спросить GitLab, жив ли ещё джоб после after_script
-JOB_POLL_SECONDS = 3
 
 # Не привязано к началу строки: API trace ставит перед текстом секционный префикс вида «01O ».
 GRADE_RE = re.compile(r'\bGRADE\s+(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)')
@@ -181,36 +180,42 @@ def set_gitlab(gitlab):
     STATE['gitlab'] = gitlab
 
 
+class Deferred(Exception):
+    """The job is still alive and its log has no GRADE line yet: the job webhook will finish it."""
+
+
 def collect(payload, gitlab):
-    """Job identifiers from the hook -> the row to store."""
-    for key in ('CI_PROJECT_PATH', 'CI_JOB_ID'):
-        if not payload.get(key):
+    """The hook's payload -> the row to store.
+
+    Two callers. `hook.py` from the job's own after_script (CI_PROJECT_PATH, CI_JOB_ID, …): the
+    job is still running and GitLab serves the log of a running job without its last section, so
+    GRADE is usually not there yet — then Deferred. The group job webhook (object_kind = job)
+    arrives when the job is over: final status, complete log. The hook can not wait for the job:
+    the job is waiting for the hook.
+    """
+    webhook = payload.get('object_kind') == 'job'
+    project_path = (payload.get('project') or {}).get('path_with_namespace') if webhook else payload.get('CI_PROJECT_PATH')
+    job_id = payload.get('id') if webhook else payload.get('CI_JOB_ID')
+    for key, value in (('project', project_path), ('job id', job_id)):
+        if not value:
             raise HookError(f'нет {key}')
-    _, nick, hw = parse_path(payload['CI_PROJECT_PATH'])
-    job_id = str(payload['CI_JOB_ID'])
-    job = gitlab.job(payload['CI_PROJECT_PATH'], job_id)
-    # Хук зовёт after_script самого джоба: джоб ещё жив, и GitLab отдаёт лог незавершённого джоба
-    # без последней секции — строки GRADE там нет. Джоб кончается через секунды после after_script,
-    # поэтому ждём его финального статуса и читаем уже полный лог; не дождались — судим по
-    # статусу фазы script (CI_JOB_STATUS) и тому, что в логе есть.
+    _, nick, hw = parse_path(project_path)
+    job_id = str(job_id)
+    job = gitlab.job(project_path, job_id)
     status, finished = job.get('status') or '', job.get('finished_at')
-    script_status = (payload.get('CI_JOB_STATUS') or '').strip()
-    for _ in range(JOB_POLLS if status == 'running' else 0):
-        time.sleep(JOB_POLL_SECONDS)
-        job = gitlab.job(payload['CI_PROJECT_PATH'], job_id)
-        status, finished = job.get('status') or '', job.get('finished_at')
-        if status != 'running':
-            break
     if status == 'running':
-        status, finished = script_status, None
+        status, finished = (payload.get('CI_JOB_STATUS') or '').strip(), None
+    score, maximum = parse_grade(gitlab.trace(project_path, job_id))
     if status not in ('success', 'failed'):
         raise HookError(f'джоб в статусе {status!r}, оценки нет')
-    score, maximum = parse_grade(gitlab.trace(payload['CI_PROJECT_PATH'], job_id))
+    if score is None and not webhook and not job.get('finished_at'):
+        raise Deferred
+    pipeline_id = payload.get('CI_PIPELINE_ID') or payload.get('pipeline_id') or job.get('pipeline', {}).get('id') or ''
+    commit_sha = payload.get('CI_COMMIT_SHA') or payload.get('sha') or job.get('commit', {}).get('id') or ''
     return {
         'hw': hw, 'nick': nick, 'job_id': job_id,
-        'project_path': payload['CI_PROJECT_PATH'],
-        'pipeline_id': str(payload.get('CI_PIPELINE_ID') or job.get('pipeline', {}).get('id') or ''),
-        'commit_sha': payload.get('CI_COMMIT_SHA') or job.get('commit', {}).get('id') or '',
+        'project_path': project_path,
+        'pipeline_id': str(pipeline_id), 'commit_sha': commit_sha,
         'job_status': status,
         'score': score, 'max_score': maximum,
         'completed_at': finished or datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
@@ -225,6 +230,9 @@ def handler(event, context=None):
         payload = {}
     try:
         row = collect(payload, state['gitlab'])
+    except Deferred:
+        return {'statusCode': 200, 'headers': {'Content-Type': 'application/json; charset=utf-8'},
+                'body': json.dumps({'deferred': True})}
     except HookError as e:
         return {'statusCode': 400, 'headers': {'Content-Type': 'text/plain; charset=utf-8'}, 'body': str(e)}
     except requests.RequestException as e:

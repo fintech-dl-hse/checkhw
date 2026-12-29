@@ -31,6 +31,9 @@ def deliver(url, payload):
             response = requests.post(url, json=payload, timeout=30)
             response.raise_for_status()
             print(f"hook: результат доставлен, ответ функции: {response.text[:200]}")
+            if '"deferred": true' in response.text.replace("'", '"').replace(" ", ""):
+                print("hook: джоб ещё идёт, GitLab отдаёт лог без последней секции — оценка придёт "
+                      "из webhook джоба, когда он завершится")
             return True, attempt, None
         except requests.RequestException as e:
             last = f"{type(e).__name__}: {e}"

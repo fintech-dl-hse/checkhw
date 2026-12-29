@@ -55,13 +55,8 @@ class Flow(unittest.TestCase):
     def setUp(self):
         index.STATE.clear()
         index._init()   # memory log + memory notifier
-        self.poll = (index.JOB_POLLS, index.JOB_POLL_SECONDS)
-        index.JOB_POLL_SECONDS = 0   # ожидание финального статуса джоба в тестах не ждём
         self.job = {'status': 'success', 'finished_at': '2027-01-20T10:00:00.000Z', 'pipeline': {'id': 7},
                     'commit': {'id': 'abc'}}
-
-    def tearDown(self):
-        index.JOB_POLLS, index.JOB_POLL_SECONDS = self.poll
 
     def test_success_is_stored(self):
         index.set_gitlab(FakeGitLab(self.job, 'GRADE 80/100\n'))
@@ -94,58 +89,49 @@ class Flow(unittest.TestCase):
         self.assertEqual(len(index.STATE['notifier'].sent), 2)
         self.assertEqual(index.STATE['log'].best('mlp', 'ivanov'), 0.9)
 
-    def test_hook_called_from_own_after_script(self):
-        # Хук зовёт after_script самого джоба: джоб ещё running, статус фазы script — в CI_JOB_STATUS.
+    def test_running_job_grade_arrives_later_is_deferred(self):
+        # Хук из after_script: джоб ещё running, GitLab отдаёт лог без последней секции.
+        # Ждать нельзя (джоб ждёт хук) — оценка придёт из webhook джоба.
+        self.job['status'] = 'running'
+        self.job.pop('finished_at')
+        index.set_gitlab(FakeGitLab(self.job, 'script running...\n'))
+        res = call({'CI_PROJECT_PATH': 'dl-ftiad/2027/ivanov/hw-mlp', 'CI_JOB_ID': '44', 'CI_JOB_STATUS': 'success'})
+        self.assertEqual(res['statusCode'], 200)
+        self.assertEqual(json.loads(res['body']), {'deferred': True})
+        self.assertEqual(index.STATE['log'].rows, {})
+
+    def test_running_job_with_grade_in_log_is_stored(self):
+        # Лог успел доехать целиком: статус фазы script — из CI_JOB_STATUS.
         self.job['status'] = 'running'
         self.job.pop('finished_at')
         index.set_gitlab(FakeGitLab(self.job, '01O GRADE 70/100\n'))
-        res = call({'CI_PROJECT_PATH': 'dl-ftiad/2027/ivanov/hw-mlp', 'CI_JOB_ID': '44', 'CI_JOB_STATUS': 'success'})
+        res = call({'CI_PROJECT_PATH': 'dl-ftiad/2027/ivanov/hw-mlp', 'CI_JOB_ID': '45', 'CI_JOB_STATUS': 'success'})
         self.assertEqual(res['statusCode'], 200)
-        row = index.STATE['log'].rows[('mlp', 'ivanov', '44')]
+        row = index.STATE['log'].rows[('mlp', 'ivanov', '45')]
         self.assertEqual((row['score'], row['job_status']), (70.0, 'success'))
         self.assertTrue(row['completed_at'])
 
-    def test_running_job_grade_arrives_after_job_ends(self):
-        # Хук из after_script: джоб ещё running, GitLab отдаёт лог без последней секции.
-        # Функция ждёт финального статуса и только тогда читает GRADE.
-        index.STATE.clear()
-        index._init()
+    def test_job_webhook_is_stored(self):
+        # Webhook группы приходит, когда джоб уже завершён: финальный статус и полный лог.
+        self.job['status'] = 'failed'
+        index.set_gitlab(FakeGitLab(self.job, 'Traceback\n01O GRADE 30/100\n'))
+        res = index.handler({'httpMethod': 'POST', 'headers': {}, 'isBase64Encoded': False, 'body': json.dumps({
+            'object_kind': 'job', 'id': 46, 'status': 'failed', 'pipeline_id': 7, 'sha': 'abc',
+            'project': {'path_with_namespace': 'dl-ftiad/2027/ivanov/hw-mlp'}})})
+        self.assertEqual(res['statusCode'], 200)
+        row = index.STATE['log'].rows[('mlp', 'ivanov', '46')]
+        self.assertEqual((row['score'], row['job_status'], row['pipeline_id'], row['commit_sha']),
+                         (30.0, 'failed', '7', 'abc'))
+        self.assertEqual(len(index.STATE['notifier'].sent), 1)   # первый прогон с оценкой — лучший
+
+    def test_job_webhook_of_running_job_is_refused(self):
         self.job['status'] = 'running'
         self.job.pop('finished_at')
-
-        class Late(FakeGitLab):
-            def job(self, project_path, job_id):
-                self.calls.append(('job', project_path, job_id))
-                if len([c for c in self.calls if c[0] == 'job']) < 3:
-                    return {'status': 'running'}
-                return {'status': 'success', 'finished_at': '2027-01-20T10:00:30.000Z'}
-
-            def trace(self, project_path, job_id):
-                self.calls.append(('trace', project_path, job_id))
-                return '01O GRADE 70/100\n'
-
-        index.set_gitlab(Late(self.job, ''))
-        res = call({'CI_PROJECT_PATH': 'dl-ftiad/2027/ivanov/hw-mlp', 'CI_JOB_ID': '47', 'CI_JOB_STATUS': 'success'})
-        self.assertEqual(res['statusCode'], 200)
-        row = index.STATE['log'].rows[('mlp', 'ivanov', '47')]
-        self.assertEqual((row['score'], row['job_status'], row['completed_at']), (70.0, 'success', '2027-01-20T10:00:30.000Z'))
-
-    def test_job_never_ends_falls_back_to_script_status(self):
-        index.STATE.clear()
-        index._init()
-        self.job['status'] = 'running'
-        self.job.pop('finished_at')
-
-        class Never(FakeGitLab):
-            def job(self, project_path, job_id):
-                return {'status': 'running'}
-
-        index.set_gitlab(Never(self.job, 'GRADE 70/100\n'))
-        index.JOB_POLLS = 2
-        res = call({'CI_PROJECT_PATH': 'dl-ftiad/2027/ivanov/hw-mlp', 'CI_JOB_ID': '48', 'CI_JOB_STATUS': 'failed'})
-        self.assertEqual(res['statusCode'], 200)
-        row = index.STATE['log'].rows[('mlp', 'ivanov', '48')]
-        self.assertEqual((row['score'], row['job_status']), (70.0, 'failed'))
+        index.set_gitlab(FakeGitLab(self.job, ''))
+        self.assertEqual(index.handler({'body': json.dumps({
+            'object_kind': 'job', 'id': 46, 'status': 'running',
+            'project': {'path_with_namespace': 'dl-ftiad/2027/ivanov/hw-mlp'}})})['statusCode'], 400)
+        self.assertEqual(index.STATE['log'].rows, {})
 
     def test_running_job_without_script_status_is_refused(self):
         self.job['status'] = 'running'
