@@ -33,11 +33,16 @@ COOKIE = 'results_token'
 _state = None
 
 
-def load_roster():
-    """Ник -> имя; из GitLab (гости dl-ftiad). Без GitLab — только ники."""
+def load_roster(pool=None):
+    """Ник -> имя из таблицы roster в YDB (снимок гостей dl-ftiad, см. gitlab_roster); локально — из ROSTER."""
+    env = gitlab_roster.from_env()
+    if env is not None:
+        return env
+    if pool is None:
+        return {}
     try:
-        return gitlab_roster.load_roster()
-    except requests.RequestException as e:
+        return gitlab_roster.read_roster(pool)
+    except Exception as e:  # ydb raises its own types; a missing roster must not kill the page
         print('roster unavailable:', type(e).__name__)
         return {}
 
@@ -46,7 +51,8 @@ def _init():
     global _state
     if _state is None:
         _state = {'homeworks': load_homeworks(), 'store': make_store(), 'runs': load_runs(),
-                  'roster': load_roster(), 'token': (os.environ.get('RESULTS_TOKEN') or '').strip()}
+                  'roster': {}, 'token': (os.environ.get('RESULTS_TOKEN') or '').strip()}
+        _state['roster'] = load_roster(getattr(_state['store'], 'pool', None))
     return _state
 
 

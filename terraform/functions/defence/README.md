@@ -31,7 +31,7 @@ autograder.py   прогоны автогрейдера → допуск (A₀) 
 ```
 ASSISTANT_TOKENS  {"<токен>": {"name": "Вадим", "telegram": "@afterkernel"}}
 HOMEWORKS         [{"id": "hw-mlp", "deadline": "2027-01-25T23:59:59", "max_points": 100}]
-GITLAB_TOKEN      токен с правом читать участников dl-ftiad — студенты и имена берутся из гостей группы (gitlab_roster.py)
+GITLAB_TOKEN      только у roster-sync-tf: разово снимает гостей dl-ftiad в таблицу roster в YDB; страница читает её
 ROSTER            {"<ник>": "ФИО"} — только локально/в тестах, вместо GitLab
 YDB_ENDPOINT, YDB_DATABASE   как у функции оценок
 DEFENCE_LOCAL=1               хранилище в памяти, прогоны не читаются из YDB

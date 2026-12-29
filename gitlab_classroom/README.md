@@ -107,5 +107,9 @@ pipeline_id, sha, status}`. Функция сама достаёт из GitLab �
 - Уведомления: `welcome`, функция `telegram_notify` (привязка по hash + очередь
   `notifications`), команды бота `/start <hash>` и `/grades`. Облако только складывает
   уведомления в очередь, доставляет бот курса (в Telegram из Yandex Cloud хода нет):
-  в облаке нужен лишь секрет с `TELEGRAM_LINK_KEY`. Ростер не хранится — студенты и имена
-  это гости группы `dl-ftiad` в GitLab (`gitlab_roster.py`, токен — секрет `GITLAB_TOKEN`).
+  в облаке нужен лишь секрет с `TELEGRAM_LINK_KEY`. Студенты и имена — гости группы
+  `dl-ftiad` в GitLab; отдельного списка нет. Один раз перед стартом курса (и когда
+  появились поздние студенты, после `welcome --all --apply`) список снимается в таблицу
+  `roster` в YDB — функция `roster-sync-tf`, руками, без таймера:
+  `curl -X POST -H "X-Gitlab-Token: $FINTECH_DL_COURSE_GITLAB_OWNER_TOKEN" https://functions.yandexcloud.net/<id>`
+  → `{"synced": 63}`. Функции читают таблицу и в GitLab не ходят.

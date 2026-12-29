@@ -2,11 +2,15 @@
 
 Единственный источник правды о студентах — членство в GitLab-классе: кто стал
 гостем `dl-ftiad`, тот и в таблице, отдельный список студентов хранить негде.
-Попадает в zip функций results2027, telegram_notify и defence.
+Функции не ходят в GitLab на каждый холодный старт: список один раз снимается
+в таблицу `roster` в YDB (`replace_roster`, функция roster-sync-tf, вызывается
+руками перед стартом курса и когда появляются поздние студенты), а читают
+`read_roster`. Попадает в zip функций results2027, telegram_notify, defence и
+roster_sync.
 
 Переменные окружения:
-    ROSTER        JSON {"<ник>": "ФИО"} — локальный запуск и тесты, тогда GitLab не нужен
-    GITLAB_TOKEN  токен с правом читать участников группы
+    ROSTER        JSON {"<ник>": "ФИО"} — локальный запуск и тесты, тогда GitLab и YDB не нужны
+    GITLAB_TOKEN  токен с правом читать участников группы (только для синхронизации)
     GITLAB_URL    https://git.cs.hse.ru
     GITLAB_GROUP  dl-ftiad
 """
@@ -47,3 +51,26 @@ def load_roster(timeout=15):
                 roster[m['username']] = (m.get('name') or '').strip() or m['username']
         page = int(r.headers.get('X-Next-Page') or 0)
     return roster
+
+
+ROSTER_SCHEMA = 'CREATE TABLE IF NOT EXISTS roster (nick Utf8, name Utf8, PRIMARY KEY (nick));'
+
+
+def read_roster(pool):
+    """{ник: имя} из таблицы roster в YDB — снимок гостей группы на момент синхронизации."""
+    pool.execute_with_retries(ROSTER_SCHEMA)
+    result = pool.execute_with_retries('SELECT nick, name FROM roster')
+    return {r.nick: r.name for r in result[0].rows}
+
+
+def replace_roster(pool, roster):
+    """Синхронизация: таблица становится ровно тем, что сейчас в GitLab. Возвращает размер."""
+    pool.execute_with_retries(ROSTER_SCHEMA)
+    pool.execute_with_retries('DELETE FROM roster')
+    for nick, name in roster.items():
+        pool.execute_with_retries('''
+            DECLARE $nick as UTF8;
+            DECLARE $name as UTF8;
+            UPSERT INTO roster (nick, name) VALUES ($nick, $name);
+        ''', {'$nick': nick, '$name': name})
+    return len(roster)

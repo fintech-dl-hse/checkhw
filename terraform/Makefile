@@ -8,6 +8,7 @@ zip-functions:
 	(rm functions/defence.zip || true)  && zip -r -x "*__pycache__*" -j functions/defence.zip functions/defence functions/telegram_notify/notify.py
 	(rm functions/results2027.zip || true)  && zip -r -x "*__pycache__*" -j functions/results2027.zip functions/results2027 functions/defence/store.py functions/defence/autograder.py functions/defence/gitlab_roster.py
 	(rm functions/telegram_notify.zip || true)  && zip -r -x "*__pycache__*" -j functions/telegram_notify.zip functions/telegram_notify functions/results2027/results.py functions/defence/store.py functions/defence/autograder.py functions/defence/gitlab_roster.py
+	(rm functions/roster_sync.zip || true)  && zip -r -x "*__pycache__*" -j functions/roster_sync.zip functions/roster_sync functions/defence/gitlab_roster.py
 
 validate: zip-functions
 	terraform validate

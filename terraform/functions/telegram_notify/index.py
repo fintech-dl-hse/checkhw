@@ -2,7 +2,8 @@
 
 handler_bind    POST/GET {hash, chat_id} — бот зовёт её, когда студент открыл
                 t.me/<бот>?start=<hash>; hash = HMAC(ник) от общего ключа, студент
-                ищется по ростеру (гости группы в GitLab), привязка пишется в `telegram_links`
+                ищется по таблице roster в YDB (снимок гостей группы, см. gitlab_roster),
+                привязка пишется в `telegram_links`
 handler_queue  GET — неотправленные строки `notifications` студентам с привязкой,
                 [{nick, id, chat_id, text}]; их разбирает бот курса и шлёт сам:
                 из Yandex Cloud в Telegram хода нет, токен бота облаку не нужен
@@ -24,7 +25,7 @@ import threading
 
 import requests
 
-from gitlab_roster import load_roster
+import gitlab_roster
 from notify import SCHEMA as NOTIFY_SCHEMA
 
 STATE = {}
@@ -129,13 +130,13 @@ class YdbDb:
         return rows[0].nick if rows else None
 
 
-def _roster():
-    """Ростер из GitLab; недоступен — ошибка 503, ссылку всё равно некуда искать."""
+def _roster(pool):
+    """Ростер из таблицы roster в YDB; пусто — имена некуда взять, ссылку не опознать."""
     try:
-        return load_roster()
-    except requests.RequestException as e:
+        return gitlab_roster.read_roster(pool)
+    except Exception as e:
         print('roster unavailable:', type(e).__name__)
-        return None
+        return {}
 
 
 def _init():
@@ -150,12 +151,12 @@ def _init():
         pool = ydb.QuerySessionPool(driver)
         for statement in filter(None, (SCHEMA + NOTIFY_SCHEMA).split(';')):
             pool.execute_with_retries(statement)
-        configure(YdbDb(pool), None, os.environ.get('TELEGRAM_LINK_KEY') or '')
+        configure(YdbDb(pool), _roster(pool), os.environ.get('TELEGRAM_LINK_KEY') or '')
     return STATE
 
 
 def configure(db, roster, key):
-    """Тесты и локальный запуск: подменить хранилище, ростер и ключ (roster=None → GitLab)."""
+    """Тесты и локальный запуск: подменить хранилище, ростер и ключ."""
     STATE.clear()
     STATE.update(db=db, roster=roster, key=key)
 
@@ -168,9 +169,9 @@ def bind(payload):
     state = _init()
     if not state['key']:
         return 500, {'error': 'TELEGRAM_LINK_KEY не задан'}
-    roster = state['roster'] if state['roster'] is not None else _roster()
-    if roster is None:
-        return 503, {'error': 'GitLab недоступен, попробуйте позже'}
+    roster = state['roster']
+    if not roster:
+        return 503, {'error': 'Ростер ещё не синхронизирован, попробуйте позже'}
     nick = find_nick(hash_, roster, state['key'])
     if nick is None:
         return 404, {'error': 'ссылка не опознана'}

@@ -95,7 +95,7 @@ resource "yandex_function" "homeworks-info-tf" {
     execution_timeout  = "60"
     service_account_id = "aje2vrnb5es84q89kblm"
     environment = {
-        YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
+        YDB_DATABASE = local.ydb_database
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
     }
     content {
@@ -113,7 +113,7 @@ resource "yandex_function" "homeworks-info-detailed-tf" {
     execution_timeout  = "60"
     service_account_id = "aje2vrnb5es84q89kblm"
     environment = {
-        YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
+        YDB_DATABASE = local.ydb_database
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
     }
     content {
@@ -131,7 +131,7 @@ resource "yandex_function" "homeworks-info-save-fio-tf" {
     execution_timeout  = "60"
     service_account_id = "aje2vrnb5es84q89kblm"
     environment = {
-        YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
+        YDB_DATABASE = local.ydb_database
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
     }
     content {
@@ -150,7 +150,7 @@ resource "yandex_function" "homeworks-info-save-exam-grades-tf" {
     execution_timeout  = "60"
     service_account_id = "aje2vrnb5es84q89kblm"
     environment = {
-        YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
+        YDB_DATABASE = local.ydb_database
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
     }
     secrets {
@@ -177,7 +177,7 @@ resource "yandex_function" "handle-github-hook-tf" {
     execution_timeout  = "60"
     service_account_id = "aje2vrnb5es84q89kblm"
     environment = {
-        YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
+        YDB_DATABASE = local.ydb_database
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
     }
     secrets {
@@ -241,6 +241,8 @@ locals {
     gitlab_version   = try(one(data.yandex_lockbox_secret.gitlab[*].current_version).id, "")
     defence_version  = try(one(data.yandex_lockbox_secret.defence[*].current_version).id, "")
     telegram_version = try(one(data.yandex_lockbox_secret.telegram[*].current_version).id, "")
+    # Serverless YDB курса. В terraform не создаётся: база с таким путём сейчас не найдена (29.12.2026).
+    ydb_database = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
 }
 
 variable "gitlab_token_secret" {
@@ -264,7 +266,7 @@ resource "yandex_function" "gitlab-grade-hook-tf" {
     execution_timeout  = "120"
     service_account_id = "aje2vrnb5es84q89kblm"
     environment = {
-        YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
+        YDB_DATABASE = local.ydb_database
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
         GITLAB_URL   = "https://git.cs.hse.ru"
     }
@@ -290,7 +292,7 @@ resource "yandex_function" "defence-tf" {
     execution_timeout  = "60"
     service_account_id = "aje2vrnb5es84q89kblm"
     environment = {
-        YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
+        YDB_DATABASE = local.ydb_database
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
         HOMEWORKS    = "[]"   # заполняется при релизе домашек: [{"id": "hw-mlp", "deadline": "...", "max_points": 100}]
     }
@@ -300,18 +302,12 @@ resource "yandex_function" "defence-tf" {
         key                  = "ASSISTANT_TOKENS"
         environment_variable = "ASSISTANT_TOKENS"
     }
-    secrets {
-        id                   = var.gitlab_token_secret
-        version_id           = local.gitlab_version
-        key                  = "GITLAB_TOKEN"
-        environment_variable = "GITLAB_TOKEN"
-    }
     content {
         zip_filename = "functions/defence.zip"
     }
 }
 
-# Публичная таблица результатов: студенты и имена — гости группы в GitLab (gitlab_roster.py).
+# Публичная таблица результатов: студенты и имена — таблица roster в YDB (снимок гостей GitLab).
 resource "yandex_function" "results2027-tf" {
     count              = var.gitlab_token_secret == "" ? 0 : 1
     name               = "results2027-tf"
@@ -323,15 +319,9 @@ resource "yandex_function" "results2027-tf" {
     execution_timeout  = "60"
     service_account_id = "aje2vrnb5es84q89kblm"
     environment = {
-        YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
+        YDB_DATABASE = local.ydb_database
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
         HOMEWORKS    = "[]"   # same list as defence-tf
-    }
-    secrets {
-        id                   = var.gitlab_token_secret
-        version_id           = local.gitlab_version
-        key                  = "GITLAB_TOKEN"
-        environment_variable = "GITLAB_TOKEN"
     }
     content {
         zip_filename = "functions/results2027.zip"
@@ -356,14 +346,8 @@ resource "yandex_function" "telegram-bind-tf" {
     execution_timeout  = "30"
     service_account_id = "aje2vrnb5es84q89kblm"
     environment = {
-        YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
+        YDB_DATABASE = local.ydb_database
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
-    }
-    secrets {
-        id                   = var.gitlab_token_secret
-        version_id           = local.gitlab_version
-        key                  = "GITLAB_TOKEN"
-        environment_variable = "GITLAB_TOKEN"
     }
     secrets {
         id                   = var.telegram_secrets
@@ -389,7 +373,7 @@ resource "yandex_function" "telegram-drain-tf" {
     execution_timeout  = "30"
     service_account_id = "aje2vrnb5es84q89kblm"
     environment = {
-        YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
+        YDB_DATABASE = local.ydb_database
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
     }
     content {
@@ -409,15 +393,9 @@ resource "yandex_function" "telegram-grades-tf" {
     execution_timeout  = "60"
     service_account_id = "aje2vrnb5es84q89kblm"
     environment = {
-        YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
+        YDB_DATABASE = local.ydb_database
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
         HOMEWORKS    = "[]"   # same list as defence-tf
-    }
-    secrets {
-        id                   = var.gitlab_token_secret
-        version_id           = local.gitlab_version
-        key                  = "GITLAB_TOKEN"
-        environment_variable = "GITLAB_TOKEN"
     }
     secrets {
         id                   = var.telegram_secrets
@@ -427,6 +405,33 @@ resource "yandex_function" "telegram-grades-tf" {
     }
     content {
         zip_filename = "functions/telegram_notify.zip"
+    }
+}
+
+# Разовая синхронизация ростера: гости dl-ftiad → таблица roster в YDB. Без таймера:
+# вызывается руками перед стартом курса (см. functions/roster_sync/index.py).
+resource "yandex_function" "roster-sync-tf" {
+    count              = var.gitlab_token_secret == "" ? 0 : 1
+    name               = "roster-sync-tf"
+    user_hash          = "v1"
+    description        = "One-off roster sync: GitLab guests of dl-ftiad -> YDB table roster"
+    runtime            = "python314"
+    entrypoint         = "index.handler"
+    memory             = "128"
+    execution_timeout  = "60"
+    service_account_id = "aje2vrnb5es84q89kblm"
+    environment = {
+        YDB_DATABASE = local.ydb_database
+        YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
+    }
+    secrets {
+        id                   = var.gitlab_token_secret
+        version_id           = local.gitlab_version
+        key                  = "GITLAB_TOKEN"
+        environment_variable = "GITLAB_TOKEN"
+    }
+    content {
+        zip_filename = "functions/roster_sync.zip"
     }
 }
 
@@ -441,6 +446,7 @@ resource "yandex_function_iam_binding" "public-2027" {
         telegram-bind      = yandex_function.telegram-bind-tf[0]
         telegram-drain     = yandex_function.telegram-drain-tf[0]
         telegram-grades    = yandex_function.telegram-grades-tf[0]
+        roster-sync        = yandex_function.roster-sync-tf[0]
     }
     function_id = each.value.id
     role        = "serverless.functions.invoker"
