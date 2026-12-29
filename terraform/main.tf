@@ -413,7 +413,7 @@ resource "yandex_function" "telegram-grades-tf" {
 resource "yandex_function" "roster-sync-tf" {
     count              = var.gitlab_token_secret == "" ? 0 : 1
     name               = "roster-sync-tf"
-    user_hash          = "v1"
+    user_hash          = "v2"
     description        = "One-off roster sync: GitLab guests of dl-ftiad -> YDB table roster"
     runtime            = "python314"
     entrypoint         = "index.handler"
@@ -423,6 +423,8 @@ resource "yandex_function" "roster-sync-tf" {
     environment = {
         YDB_DATABASE = local.ydb_database
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
+        # Кто не гость группы, но должен получать ссылки и уведомления (владелец делает домашки как тестовый студент).
+        ROSTER_EXTRA = "dtarasov"
     }
     secrets {
         id                   = var.gitlab_token_secret

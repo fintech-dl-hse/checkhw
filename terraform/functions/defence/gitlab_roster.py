@@ -13,6 +13,8 @@ roster_sync.
     GITLAB_TOKEN  токен с правом читать участников группы (только для синхронизации)
     GITLAB_URL    https://git.cs.hse.ru
     GITLAB_GROUP  dl-ftiad
+    ROSTER_EXTRA  ники через запятую, кто не гость, но должен получить ссылки и уведомления
+                  (Дмитрий — Owner группы, домашки делает как тестовый студент)
 """
 
 import json
@@ -38,6 +40,7 @@ def load_roster(timeout=15):
         return {}
     base = (os.environ.get('GITLAB_URL') or 'https://git.cs.hse.ru').rstrip('/')
     group = os.environ.get('GITLAB_GROUP') or 'dl-ftiad'
+    extra = {u.strip() for u in os.environ.get('ROSTER_EXTRA', '').split(',') if u.strip()}
     headers = {'PRIVATE-TOKEN': token}
     group_id = requests.get(f'{base}/api/v4/groups/{group}', headers=headers, timeout=timeout).json()['id']
     roster = {}
@@ -47,7 +50,7 @@ def load_roster(timeout=15):
                          params={'per_page': 100, 'page': page}, timeout=timeout)
         r.raise_for_status()
         for m in r.json():
-            if m['access_level'] == GUEST and not m.get('bot') and 'bot' not in m['username']:
+            if (m['access_level'] == GUEST or m['username'] in extra) and not m.get('bot') and 'bot' not in m['username']:
                 roster[m['username']] = (m.get('name') or '').strip() or m['username']
         page = int(r.headers.get('X-Next-Page') or 0)
     return roster
