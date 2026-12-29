@@ -258,7 +258,7 @@ variable "defence_secrets" {
 resource "yandex_function" "gitlab-grade-hook-tf" {
     count              = var.gitlab_token_secret == "" ? 0 : 1
     name               = "gitlab-grade-hook-tf"
-    user_hash          = "v6"
+    user_hash          = "v7"
     description        = "Save GitLab autograder job results to YDB (gitlab_grade_events)"
     runtime            = "python314"
     entrypoint         = "index.handler"

@@ -127,8 +127,8 @@ class YdbLog:
         import ydb  # лениво: тесты идут без драйвера
 
         def opt_double(value):
-            # None для Optional<Double> драйвер сам не типизирует — нужна явная пара (значение, тип)
-            return (value, ydb.OptionalType(ydb.PrimitiveType.Double)) if value is None else value
+            # Optional<Double> драйверу нужна явная пара (значение, тип): и для None, и для числа
+            return (value, ydb.OptionalType(ydb.PrimitiveType.Double))
 
         self.pool.execute_with_retries('''
             DECLARE $hw as UTF8;
