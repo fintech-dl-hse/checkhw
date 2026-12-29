@@ -36,7 +36,7 @@ resource "yandex_function" "start-compute-tf" {
     entrypoint         = "start_compute.StartComputeInstances"
     memory             = "128"
     execution_timeout  = "60"
-    service_account_id = "ajevd0tfv30vuibuhv6v"
+    service_account_id = "aje2vrnb5es84q89kblm"
     content {
         zip_filename = "functions/compute.zip"
     }
@@ -50,7 +50,7 @@ resource "yandex_function" "start-compute-gpu-tf" {
     entrypoint         = "start_compute.StartComputeInstancesGPU"
     memory             = "128"
     execution_timeout  = "60"
-    service_account_id = "ajevd0tfv30vuibuhv6v"
+    service_account_id = "aje2vrnb5es84q89kblm"
     content {
         zip_filename = "functions/compute.zip"
     }
@@ -64,7 +64,7 @@ resource "yandex_function" "start-compute-gpu-agent-tf" {
     entrypoint         = "start_compute.StartComputeInstancesGPUAgent"
     memory             = "128"
     execution_timeout  = "60"
-    service_account_id = "ajevd0tfv30vuibuhv6v"
+    service_account_id = "aje2vrnb5es84q89kblm"
     content {
         zip_filename = "functions/compute.zip"
     }
@@ -79,7 +79,7 @@ resource "yandex_function" "stop-compute-tf" {
     entrypoint         = "stop_compute.StopComputeInstance"
     memory             = "128"
     execution_timeout  = "60"
-    service_account_id = "ajevd0tfv30vuibuhv6v"
+    service_account_id = "aje2vrnb5es84q89kblm"
     content {
         zip_filename = "functions/compute.zip"
     }
@@ -93,7 +93,7 @@ resource "yandex_function" "homeworks-info-tf" {
     entrypoint         = "index.handler_summary"
     memory             = "128"
     execution_timeout  = "60"
-    service_account_id = "ajeg6pgmfcbnqvosbefc"
+    service_account_id = "aje2vrnb5es84q89kblm"
     environment = {
         YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
@@ -111,7 +111,7 @@ resource "yandex_function" "homeworks-info-detailed-tf" {
     entrypoint         = "index.handler_detailed"
     memory             = "128"
     execution_timeout  = "60"
-    service_account_id = "ajeg6pgmfcbnqvosbefc"
+    service_account_id = "aje2vrnb5es84q89kblm"
     environment = {
         YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
@@ -129,7 +129,7 @@ resource "yandex_function" "homeworks-info-save-fio-tf" {
     entrypoint         = "index.save_user_info"
     memory             = "128"
     execution_timeout  = "60"
-    service_account_id = "ajeg6pgmfcbnqvosbefc"
+    service_account_id = "aje2vrnb5es84q89kblm"
     environment = {
         YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
@@ -148,7 +148,7 @@ resource "yandex_function" "homeworks-info-save-exam-grades-tf" {
     entrypoint         = "index.save_exam_grades"
     memory             = "128"
     execution_timeout  = "60"
-    service_account_id = "ajeg6pgmfcbnqvosbefc"
+    service_account_id = "aje2vrnb5es84q89kblm"
     environment = {
         YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
@@ -175,7 +175,7 @@ resource "yandex_function" "handle-github-hook-tf" {
     entrypoint         = "index.handler"
     memory             = "128"
     execution_timeout  = "60"
-    service_account_id = "ajeg6pgmfcbnqvosbefc"
+    service_account_id = "aje2vrnb5es84q89kblm"
     environment = {
         YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
@@ -200,7 +200,7 @@ resource "yandex_function" "check-letters-tf" {
     entrypoint         = "letters.Handler"
     memory             = "128"
     execution_timeout  = "60"
-    service_account_id = "ajevd0tfv30vuibuhv6v"
+    service_account_id = "aje2vrnb5es84q89kblm"
     mounts {
         name = "fintech-dl-hse-letters-answers"
         mode = "ro"
@@ -262,7 +262,7 @@ resource "yandex_function" "gitlab-grade-hook-tf" {
     entrypoint         = "index.handler"
     memory             = "128"
     execution_timeout  = "120"
-    service_account_id = "ajeg6pgmfcbnqvosbefc"
+    service_account_id = "aje2vrnb5es84q89kblm"
     environment = {
         YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
@@ -288,7 +288,7 @@ resource "yandex_function" "defence-tf" {
     entrypoint         = "index.handler"
     memory             = "128"
     execution_timeout  = "60"
-    service_account_id = "ajeg6pgmfcbnqvosbefc"
+    service_account_id = "aje2vrnb5es84q89kblm"
     environment = {
         YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
@@ -321,7 +321,7 @@ resource "yandex_function" "results2027-tf" {
     entrypoint         = "results.handler"
     memory             = "128"
     execution_timeout  = "60"
-    service_account_id = "ajeg6pgmfcbnqvosbefc"
+    service_account_id = "aje2vrnb5es84q89kblm"
     environment = {
         YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
@@ -354,7 +354,7 @@ resource "yandex_function" "telegram-bind-tf" {
     entrypoint         = "index.handler_bind"
     memory             = "128"
     execution_timeout  = "30"
-    service_account_id = "ajeg6pgmfcbnqvosbefc"
+    service_account_id = "aje2vrnb5es84q89kblm"
     environment = {
         YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
@@ -387,7 +387,7 @@ resource "yandex_function" "telegram-drain-tf" {
     entrypoint         = "index.handler_queue"
     memory             = "128"
     execution_timeout  = "30"
-    service_account_id = "ajeg6pgmfcbnqvosbefc"
+    service_account_id = "aje2vrnb5es84q89kblm"
     environment = {
         YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
@@ -407,7 +407,7 @@ resource "yandex_function" "telegram-grades-tf" {
     entrypoint         = "index.handler_grades"
     memory             = "128"
     execution_timeout  = "60"
-    service_account_id = "ajeg6pgmfcbnqvosbefc"
+    service_account_id = "aje2vrnb5es84q89kblm"
     environment = {
         YDB_DATABASE = "/ru-central1/b1gdun28gk5uj1a2cirj/etnis546o87uog4k54km"
         YDB_ENDPOINT = "grpcs://ydb.serverless.yandexcloud.net:2135"
