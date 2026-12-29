@@ -28,8 +28,8 @@ import notify  # noqa: E402,F401
 sys.path.pop(0)
 
 ASSISTANTS = {
-    'vadim-demo': {'name': 'Вадим', 'homeworks': ['mlp', 'weight-init']},
-    'semyon-demo': {'name': 'Семён', 'homeworks': ['optimization']},
+    'vadim-demo': {'name': 'Вадим', 'telegram': '@afterkernel'},
+    'semyon-demo': {'name': 'Семён', 'telegram': '@optimist1938'},
 }
 
 NAMES = [

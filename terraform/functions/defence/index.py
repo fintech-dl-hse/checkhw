@@ -6,8 +6,8 @@ GET  /hw/<name>         page for one homework
 GET  /api/hw/<name>     its table as JSON
 POST /api/grade         {hw, nick, score, comment, rev}
 
-The token in the link only says who the assistant is; which homeworks they
-take is listed next to their name in ASSISTANT_TOKENS.
+The token in the link only says who the assistant is; any assistant may grade
+any homework.
 """
 
 import base64
@@ -138,19 +138,21 @@ def handler(event, context=None):
 
     if req.method == 'GET':
         if path == '/':
-            first = assistant['homeworks'][0] if assistant['homeworks'] else None
-            return _redirect(f'/hw/{first}') if first else _response(403, error_page('Вам не назначены домашки'))
+            # Первая домашка с защитой (автогрейдерные страницы только для просмотра).
+            first = next((n for n, hw in state['homeworks'].items() if hw.get('grading') != 'autograder'),
+                         next(iter(state['homeworks']), None))
+            return _redirect(f'/hw/{first}') if first else _response(403, error_page('Домашки ещё не объявлены'))
         if path.startswith('/hw/'):
             name, _, nick = path[4:].partition('/')
-            if name not in assistant['homeworks']:
-                return _response(403, error_page('Эта домашка вам не назначена'))
+            if name not in state['homeworks']:
+                return _response(404, error_page('Нет такой домашки'))
             if nick and state['homeworks'][name].get('grading') == 'autograder':
                 return _response(404, error_page('У этой домашки нет защиты'))
             return _response(200, page(name, assistant, state['homeworks'], focus=nick or None))
         if path.startswith('/api/hw/'):
             name = path[8:]
-            if name not in assistant['homeworks']:
-                return _json(403, {'error': 'эта домашка вам не назначена'})
+            if name not in state['homeworks']:
+                return _json(404, {'error': 'нет такой домашки'})
             return _json(200, {'hw': name, 'rows': _table_rows(state, name)})
         return _response(404, error_page('Нет такой страницы'))
 
@@ -161,8 +163,8 @@ def handler(event, context=None):
             return _json(400, {'error': 'invalid json'})
         name = str(payload.get('hw', ''))
         nick = str(payload.get('nick', ''))
-        if name not in assistant['homeworks']:
-            return _json(403, {'error': 'эта домашка вам не назначена'})
+        if name not in state['homeworks']:
+            return _json(404, {'error': 'нет такой домашки'})
         try:
             rev = int(payload.get('rev', 0))
         except (TypeError, ValueError):

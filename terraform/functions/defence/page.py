@@ -315,7 +315,7 @@ def _tabs(name, assistant, homeworks):
         f'<a class="tab{" active" if n == name else ""}" href="/hw/{html.escape(n)}">{html.escape(n)}'
         f'{" ⚙" if homeworks[n].get("grading") == "autograder" else ""}'
         f'<span>до {homeworks[n]["deadline"].strftime("%d.%m")}</span></a>'
-        for n in assistant['homeworks'])
+        for n in homeworks)
 
 
 DEFENCE_HEAD = '<th>Оценка защиты</th>\n                <th>Комментарий</th>'

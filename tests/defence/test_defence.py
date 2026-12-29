@@ -95,8 +95,8 @@ class HttpFlow(unittest.TestCase):
     def setUp(self):
         os.environ['DEFENCE_LOCAL'] = '1'
         os.environ['ASSISTANT_TOKENS'] = json.dumps({
-            'tok-v': {'name': 'Вадим', 'homeworks': ['mlp', 'weight-init']},
-            'tok-s': {'name': 'Семён', 'homeworks': ['optimization']},
+            'tok-v': {'name': 'Вадим', 'telegram': '@afterkernel'},
+            'tok-s': {'name': 'Семён', 'telegram': '@optimist1938'},
         })
         os.environ['ROSTER'] = json.dumps({'good': 'Хороший Студент', 'missing': 'Пропавший Студент'})
         os.environ['HOMEWORKS'] = json.dumps([
@@ -132,9 +132,10 @@ class HttpFlow(unittest.TestCase):
 
     def test_anonymous_and_foreign_homework(self):
         self.assertEqual(self.get('/hw/mlp')['statusCode'], 401)
-        self.assertEqual(self.get('/hw/mlp', 'tok-s')['statusCode'], 403)
-        self.assertEqual(self.get('/api/hw/mlp', 'tok-s')['statusCode'], 403)
-        self.assertEqual(self.post('/api/grade', {'hw': 'mlp', 'nick': 'good', 'score': 5}, 'tok-s')['statusCode'], 403)
+        self.assertEqual(self.get('/hw/mlp', 'tok-s')['statusCode'], 200)          # любой ассистент — любая домашка
+        self.assertEqual(self.get('/api/hw/mlp', 'tok-s')['statusCode'], 200)
+        self.assertEqual(self.get('/hw/nope', 'tok-s')['statusCode'], 404)
+        self.assertEqual(self.post('/api/grade', {'hw': 'nope', 'nick': 'good', 'score': 5}, 'tok-s')['statusCode'], 404)
 
     def test_page_and_table(self):
         page = self.get('/hw/mlp', 'tok-v')

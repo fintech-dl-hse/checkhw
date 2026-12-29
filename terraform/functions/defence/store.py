@@ -223,9 +223,8 @@ CREATE TABLE IF NOT EXISTS defence_grades_history (
 def load_assistants():
     """Token -> assistant from the `ASSISTANT_TOKENS` env var.
 
-    {"<token>": {"name": "Вадим", "homeworks": ["mlp", "weight-init"]}}
-    The token says who the person is; which homeworks they take is declared
-    here in code/config, next to the name, not chosen on the page.
+    {"<token>": {"name": "Вадим", "telegram": "@afterkernel"}}
+    The token says who the person is; every assistant may grade every homework.
     """
     raw = os.getenv('ASSISTANT_TOKENS', '').strip()
     if not raw:
@@ -234,7 +233,7 @@ def load_assistants():
     for token, info in json.loads(raw).items():
         if not token.strip():
             raise RuntimeError('empty assistant token in ASSISTANT_TOKENS')
-        out[token] = {'name': info['name'], 'homeworks': list(info.get('homeworks', []))}
+        out[token] = {'name': info['name'], 'telegram': str(info.get('telegram', '') or '')}
     return out
 
 
