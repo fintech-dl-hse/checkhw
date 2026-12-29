@@ -12,7 +12,7 @@ zip-functions:
 	# Функция импортирует gitlab_classroom как пакет (относительные импорты): его файлы лежат в zip
 	# по своим путям, а сам index.py — в корне.
 	(rm functions/gitlab_release.zip || true) && zip -q -j functions/gitlab_release.zip functions/gitlab_release/index.py
-	cd .. && zip -q -r -x "*__pycache__*" terraform/functions/gitlab_release.zip gitlab_classroom/*.py gitlab_classroom/homeworks
+	cd .. && zip -q -r terraform/functions/gitlab_release.zip gitlab_classroom -x "*__pycache__*" "*/tests/*"
 
 validate: zip-functions
 	terraform validate
