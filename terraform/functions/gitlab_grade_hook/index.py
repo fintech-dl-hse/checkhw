@@ -19,6 +19,7 @@ import json
 import os
 import re
 import threading
+from datetime import datetime, timezone
 
 import requests
 
@@ -185,20 +186,23 @@ def collect(payload, gitlab):
     _, nick, hw = parse_path(payload['CI_PROJECT_PATH'])
     job_id = str(payload['CI_JOB_ID'])
     job = gitlab.job(payload['CI_PROJECT_PATH'], job_id)
-    finished = job.get('finished_at')
-    if not finished:
-        raise HookError('джоб ещё не завершён')
-    score, maximum = (None, None)
-    if job.get('status') in ('success', 'failed'):
-        score, maximum = parse_grade(gitlab.trace(payload['CI_PROJECT_PATH'], job_id))
+    status, finished = job.get('status') or '', job.get('finished_at')
+    if status == 'running':
+        # Хук зовёт after_script самого джоба: джоб ещё жив, а GRADE уже напечатан. Статус
+        # фазы script GitLab передаёт в CI_JOB_STATUS — по нему и судим, время — сейчас.
+        status = payload.get('CI_JOB_STATUS') or ''
+        finished = None
+    if status not in ('success', 'failed'):
+        raise HookError(f'джоб в статусе {status!r}, оценки нет')
+    score, maximum = parse_grade(gitlab.trace(payload['CI_PROJECT_PATH'], job_id))
     return {
         'hw': hw, 'nick': nick, 'job_id': job_id,
         'project_path': payload['CI_PROJECT_PATH'],
         'pipeline_id': str(payload.get('CI_PIPELINE_ID') or job.get('pipeline', {}).get('id') or ''),
         'commit_sha': payload.get('CI_COMMIT_SHA') or job.get('commit', {}).get('id') or '',
-        'job_status': job.get('status') or payload.get('CI_JOB_STATUS') or '',
+        'job_status': status,
         'score': score, 'max_score': maximum,
-        'completed_at': finished,
+        'completed_at': finished or datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
     }
 
 

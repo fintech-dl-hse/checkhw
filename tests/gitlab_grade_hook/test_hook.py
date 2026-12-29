@@ -89,12 +89,28 @@ class Flow(unittest.TestCase):
         self.assertEqual(len(index.STATE['notifier'].sent), 2)
         self.assertEqual(index.STATE['log'].best('mlp', 'ivanov'), 0.9)
 
-    def test_running_job_is_refused(self):
+    def test_hook_called_from_own_after_script(self):
+        # Хук зовёт after_script самого джоба: джоб ещё running, статус фазы script — в CI_JOB_STATUS.
+        self.job['status'] = 'running'
+        self.job.pop('finished_at')
+        index.set_gitlab(FakeGitLab(self.job, '01O GRADE 70/100\n'))
+        res = call({'CI_PROJECT_PATH': 'dl-ftiad/2027/ivanov/hw-mlp', 'CI_JOB_ID': '44', 'CI_JOB_STATUS': 'success'})
+        self.assertEqual(res['statusCode'], 200)
+        row = index.STATE['log'].rows[('mlp', 'ivanov', '44')]
+        self.assertEqual((row['score'], row['job_status']), (70.0, 'success'))
+        self.assertTrue(row['completed_at'])
+
+    def test_running_job_without_script_status_is_refused(self):
         self.job['status'] = 'running'
         self.job.pop('finished_at')
         index.set_gitlab(FakeGitLab(self.job, ''))
-        self.assertEqual(call({'CI_PROJECT_PATH': 'dl-ftiad/2027/ivanov/hw-mlp', 'CI_JOB_ID': '44'})['statusCode'], 400)
+        self.assertEqual(call({'CI_PROJECT_PATH': 'dl-ftiad/2027/ivanov/hw-mlp', 'CI_JOB_ID': '45'})['statusCode'], 400)
         self.assertEqual(index.STATE['log'].rows, {})
+
+    def test_canceled_job_is_refused(self):
+        self.job['status'] = 'canceled'
+        index.set_gitlab(FakeGitLab(self.job, ''))
+        self.assertEqual(call({'CI_PROJECT_PATH': 'dl-ftiad/2027/ivanov/hw-mlp', 'CI_JOB_ID': '46'})['statusCode'], 400)
 
     def test_bad_requests(self):
         index.set_gitlab(FakeGitLab(self.job, ''))
