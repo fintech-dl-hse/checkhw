@@ -9,7 +9,8 @@ grade:
     GIT_DEPTH: "1"
     PYTHON: {python}
   before_script:
-    - git clone --depth 1 "https://gitlab-ci-token:${{CI_JOB_TOKEN}}@{host}/{group}/hw/{hw_id}.git" /tmp/hw-src
+    # Shell-раннер: каталог переживает джоб, поэтому сначала убрать прошлый эталон.
+    - rm -rf /tmp/hw-src && git clone --depth 1 "https://gitlab-ci-token:${{CI_JOB_TOKEN}}@{host}/{group}/hw/{hw_id}.git" /tmp/hw-src
   script:
     - $PYTHON /tmp/hw-src/gitlab_classroom/grade.py --source /tmp/hw-src
   after_script:
