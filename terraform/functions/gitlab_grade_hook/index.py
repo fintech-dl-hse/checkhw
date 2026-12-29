@@ -190,8 +190,7 @@ def collect(payload, gitlab):
     job_id = str(payload['CI_JOB_ID'])
     job = gitlab.job(payload['CI_PROJECT_PATH'], job_id)
     status, finished = job.get('status') or '', job.get('finished_at')
-    running = status == 'running'
-    if running:
+    if status == 'running':
         # Хук зовёт after_script самого джоба: джоб ещё жив, а GRADE уже напечатан. Статус
         # фазы script GitLab передаёт в CI_JOB_STATUS — по нему и судим, время — сейчас.
         status = payload.get('CI_JOB_STATUS') or ''
@@ -200,7 +199,7 @@ def collect(payload, gitlab):
         raise HookError(f'джоб в статусе {status!r}, оценки нет')
     trace = lambda: gitlab.trace(payload['CI_PROJECT_PATH'], job_id)
     score, maximum = parse_grade(trace())
-    if running:
+    if status == 'success':
         # Раннер отдаёт лог GitLab-у кусками: в момент after_script строки GRADE там может ещё не быть.
         for _ in range(TRACE_POLLS):
             if score is not None:
@@ -243,4 +242,5 @@ def handler(event, context=None):
         state['log'].write(row)
     return {'statusCode': 200, 'headers': {'Content-Type': 'application/json; charset=utf-8'},
             'body': json.dumps({'hw': row['hw'], 'nick': row['nick'], 'score': row['score'],
-                                'max_score': row['max_score']}, ensure_ascii=False)}
+                                'max_score': row['max_score'], 'job_status': row['job_status']},
+                               ensure_ascii=False)}
