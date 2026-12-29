@@ -454,3 +454,20 @@ resource "yandex_function_iam_binding" "public-2027" {
     role        = "serverless.functions.invoker"
     members     = ["system:allUsers"]
 }
+
+# Человеческие страницы — через API Gateway: у шлюза свой хост <id>.apigw.yandexcloud.net,
+# и пути доходят до функции как есть (прямой URL функции схлопывает их в "/"). Один шлюз на
+# функцию, чтобы абсолютные ссылки и fetch('/api/...') в страницах работали без правок.
+resource "yandex_api_gateway" "pages-2027" {
+    for_each = {
+        defence     = { fn = yandex_function.defence-tf[0],     title = "defence-2027" }
+        results2027 = { fn = yandex_function.results2027-tf[0], title = "results-2027" }
+    }
+    name        = "course-${each.key}-gw"
+    description = "Course 2027: ${each.key} page -> function ${each.value.fn.name}"
+    spec = templatefile("${path.module}/gateways/function_proxy.yaml.tpl", {
+        title              = each.value.title
+        function_id        = each.value.fn.id
+        service_account_id = "aje2vrnb5es84q89kblm"
+    })
+}
