@@ -220,6 +220,29 @@ resource "yandex_function" "check-letters-tf" {
 # Значения переменных — в terraform.tfvars (id секретов секретами не являются);
 # сами ключи и ростер студентов — только в Lockbox, в репозиторий не попадают.
 
+# Актуальная версия секрета берётся сама, чтобы не вписывать id версии руками.
+# Считывание секрета — только когда id задан (иначе ресурса нет).
+data "yandex_lockbox_secret" "gitlab" {
+    count     = var.gitlab_token_secret == "" ? 0 : 1
+    secret_id = var.gitlab_token_secret
+}
+
+data "yandex_lockbox_secret" "defence" {
+    count     = var.defence_secrets == "" ? 0 : 1
+    secret_id = var.defence_secrets
+}
+
+data "yandex_lockbox_secret" "telegram" {
+    count     = var.telegram_secrets == "" ? 0 : 1
+    secret_id = var.telegram_secrets
+}
+
+locals {
+    gitlab_version   = try(one(data.yandex_lockbox_secret.gitlab[*].current_version).id, "")
+    defence_version  = try(one(data.yandex_lockbox_secret.defence[*].current_version).id, "")
+    telegram_version = try(one(data.yandex_lockbox_secret.telegram[*].current_version).id, "")
+}
+
 variable "gitlab_token_secret" {
     type    = string
     default = ""   # id секрета Vault с ключом GITLAB_TOKEN (токен Owner dl-ftiad, read-only достаточно)
@@ -233,6 +256,7 @@ variable "defence_secrets" {
 resource "yandex_function" "gitlab-grade-hook-tf" {
     count              = var.gitlab_token_secret == "" ? 0 : 1
     name               = "gitlab-grade-hook-tf"
+    user_hash          = "v1"
     description        = "Save GitLab autograder job results to YDB (gitlab_grade_events)"
     runtime            = "python314"
     entrypoint         = "index.handler"
@@ -246,6 +270,7 @@ resource "yandex_function" "gitlab-grade-hook-tf" {
     }
     secrets {
         id                   = var.gitlab_token_secret
+        version_id           = local.gitlab_version
         key                  = "GITLAB_TOKEN"
         environment_variable = "GITLAB_TOKEN"
     }
@@ -257,6 +282,7 @@ resource "yandex_function" "gitlab-grade-hook-tf" {
 resource "yandex_function" "defence-tf" {
     count              = var.defence_secrets == "" ? 0 : 1
     name               = "defence-tf"
+    user_hash          = "v1"
     description        = "Defence grades page for assistants (token links, YDB)"
     runtime            = "python314"
     entrypoint         = "index.handler"
@@ -270,11 +296,13 @@ resource "yandex_function" "defence-tf" {
     }
     secrets {
         id                   = var.defence_secrets
+        version_id           = local.defence_version
         key                  = "ASSISTANT_TOKENS"
         environment_variable = "ASSISTANT_TOKENS"
     }
     secrets {
         id                   = var.defence_secrets
+        version_id           = local.defence_version
         key                  = "ROSTER"
         environment_variable = "ROSTER"
     }
@@ -287,6 +315,7 @@ resource "yandex_function" "defence-tf" {
 resource "yandex_function" "results2027-tf" {
     count              = var.defence_secrets == "" ? 0 : 1
     name               = "results2027-tf"
+    user_hash          = "v1"
     description        = "Results table for the 2027 flow: autograder runs + defence grades, public"
     runtime            = "python314"
     entrypoint         = "results.handler"
@@ -300,6 +329,7 @@ resource "yandex_function" "results2027-tf" {
     }
     secrets {
         id                   = var.defence_secrets
+        version_id           = local.defence_version
         key                  = "ROSTER"
         environment_variable = "ROSTER"
     }
@@ -318,6 +348,7 @@ variable "telegram_secrets" {
 resource "yandex_function" "telegram-bind-tf" {
     count              = var.telegram_secrets == "" || var.defence_secrets == "" ? 0 : 1
     name               = "telegram-bind-tf"
+    user_hash          = "v1"
     description        = "Bind a Telegram chat to a student by the link hash (called by the course bot)"
     runtime            = "python314"
     entrypoint         = "index.handler_bind"
@@ -330,11 +361,13 @@ resource "yandex_function" "telegram-bind-tf" {
     }
     secrets {
         id                   = var.defence_secrets
+        version_id           = local.defence_version
         key                  = "ROSTER"
         environment_variable = "ROSTER"
     }
     secrets {
         id                   = var.telegram_secrets
+        version_id           = local.telegram_version
         key                  = "TELEGRAM_LINK_KEY"
         environment_variable = "TELEGRAM_LINK_KEY"
     }
@@ -347,6 +380,7 @@ resource "yandex_function" "telegram-bind-tf" {
 resource "yandex_function" "telegram-drain-tf" {
     count              = var.telegram_secrets == "" ? 0 : 1
     name               = "telegram-drain-tf"
+    user_hash          = "v1"
     description        = "Send queued notifications to bound Telegram chats (timer)"
     runtime            = "python314"
     entrypoint         = "index.handler_drain"
@@ -359,6 +393,7 @@ resource "yandex_function" "telegram-drain-tf" {
     }
     secrets {
         id                   = var.telegram_secrets
+        version_id           = local.telegram_version
         key                  = "TELEGRAM_BOT_TOKEN"
         environment_variable = "TELEGRAM_BOT_TOKEN"
     }
@@ -371,8 +406,9 @@ resource "yandex_function_trigger" "telegram-drain-timer" {
     count           = var.telegram_secrets == "" ? 0 : 1
     name            = "telegram-drain-timer"
     description     = "Drain the notification queue every minute"
-    function_id     = yandex_function.telegram-drain-tf[0].id
-    service_account_id = "ajeg6pgmfcbnqvosbefc"
+    function {
+        id = yandex_function.telegram-drain-tf[0].id
+    }
     timer {
         cron_expression = "* * * * *"
     }
@@ -382,6 +418,7 @@ resource "yandex_function_trigger" "telegram-drain-timer" {
 resource "yandex_function" "telegram-grades-tf" {
     count              = var.telegram_secrets == "" || var.defence_secrets == "" ? 0 : 1
     name               = "telegram-grades-tf"
+    user_hash          = "v1"
     description        = "Student's grades and total for the bound Telegram chat (called by the course bot)"
     runtime            = "python314"
     entrypoint         = "index.handler_grades"
@@ -395,11 +432,13 @@ resource "yandex_function" "telegram-grades-tf" {
     }
     secrets {
         id                   = var.defence_secrets
+        version_id           = local.defence_version
         key                  = "ROSTER"
         environment_variable = "ROSTER"
     }
     secrets {
         id                   = var.telegram_secrets
+        version_id           = local.telegram_version
         key                  = "TELEGRAM_LINK_KEY"
         environment_variable = "TELEGRAM_LINK_KEY"
     }
