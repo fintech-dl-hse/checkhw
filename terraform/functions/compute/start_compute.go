@@ -12,6 +12,12 @@ import (
 
 const FolderId = "b1gtgl0ktbrjt750ihta"
 
+// neverStart — инстансы, которые функции не запускают, даже если имя подходит под фильтр:
+// их включают только руками. Запрещено запускать автоматически через GitHub Actions.
+var neverStart = map[string]bool{
+	"compute-vm-t4gpu-common-16-75-ssd-1748180298057": true,
+}
+
 func startComputeInstance(ctx context.Context, sdk *ycsdk.SDK, id string) (*operation.Operation, error) {
 	// Операция запуска Compute Instance с указанным ID
 	return sdk.Compute().Instance().Start(ctx, &compute.StartInstanceRequest{InstanceId: id})
@@ -57,6 +63,10 @@ func StartComputeInstancesNameContains(ctx context.Context, nameContains string)
 	for _, i := range instances {
 		if !strings.Contains(i.Name, nameContains) {
 			fmt.Println("Skip instanse name", i.Name, "name must contain", nameContains)
+			continue
+		}
+		if neverStart[i.Name] {
+			fmt.Println("Skip instance name", i.Name, "it is in neverStart: no automated start")
 			continue
 		}
 

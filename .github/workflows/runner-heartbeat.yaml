@@ -27,6 +27,7 @@ jobs:
 
   heartbeat-gpu:
     needs: start-gpu
+    if: needs.start-gpu.result == 'success'
     runs-on: self-hosted-gpu
     timeout-minutes: 30
     steps:

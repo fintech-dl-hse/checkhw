@@ -7,7 +7,11 @@ on:
 jobs:
   start-runner:
     runs-on: ubuntu-latest
-    if: github.repository_owner  == 'fintech-dl-hse'
+    # Функция запускает все инстансы с "t4gpu-common" в имени, в том числе
+    # compute-vm-t4gpu-common-16-75-ssd-1748180298057, которую автоматически запускать нельзя.
+    # Явный выключатель — переменная репозитория ENABLE_T4GPU_COMMON: пока она не равна "true",
+    # job пропускается и функция не вызывается.
+    if: github.repository_owner == 'fintech-dl-hse' && vars.ENABLE_T4GPU_COMMON == 'true'
     steps:
       - name: Start Cloud GPU Runners
         run: curl https://functions.yandexcloud.net/d4e8gcl1eligmtgettbd
