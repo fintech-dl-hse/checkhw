@@ -429,3 +429,20 @@ resource "yandex_function" "telegram-grades-tf" {
         zip_filename = "functions/telegram_notify.zip"
     }
 }
+
+# Публичный HTTP-доступ: боту курса, GitLab CI и ссылкам студентов в облаке нечем
+# подписать запрос, функции 2027 вызываются анонимно (авторизация — внутри, по токенам
+# и хэшам ссылок). Старые функции открыты руками в консоли — при случае перенести сюда.
+resource "yandex_function_iam_binding" "public-2027" {
+    for_each = {
+        gitlab-grade-hook = yandex_function.gitlab-grade-hook-tf[0]
+        defence            = yandex_function.defence-tf[0]
+        results2027        = yandex_function.results2027-tf[0]
+        telegram-bind      = yandex_function.telegram-bind-tf[0]
+        telegram-drain     = yandex_function.telegram-drain-tf[0]
+        telegram-grades    = yandex_function.telegram-grades-tf[0]
+    }
+    function_id = each.value.id
+    role        = "serverless.functions.invoker"
+    members     = ["system:allUsers"]
+}
