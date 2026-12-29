@@ -108,5 +108,11 @@ git.cs.hse.ru нет.
   уведомления: `telegram_notify` (bind / queue / ack / grades), бот доставляет.
 - Проверено на тестовом студенте `dtarasov/hw-mlp`: push → джоб на `course-cpu` →
   `GRADE 0/100` → webhook → строка в `gitlab_grade_events` → уведомление в Telegram.
-- Ждёт решения: `HOMEWORKS` для defence/results (дедлайны домашних работ).
+- `HOMEWORKS` в `terraform/main.tf` (`local.homeworks`): срок домашки — две недели с
+  момента выдачи; при каждом `release` добавлять строку и пушить checkhw.
+- Страницы за API Gateway (служебный домен шлюза — в консоли, формат
+  `<id>.<10 символов>.apigw.yandexcloud.net`; спека пропускает пути глубиной до 3 сегментов):
+  results — https://d5d284bbmki7q92pcfbd.sive1a5y.apigw.yandexcloud.net ,
+  defence — https://d5dv882l63uvahmhlvdt.sive1a5y.apigw.yandexcloud.net (вход по токен-ссылке).
+  Домены стабильны, пока шлюз не пересоздаётся; имена ресурсов без года.
 
